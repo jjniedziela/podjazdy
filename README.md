@@ -6,6 +6,7 @@ Aplikacja to statyczna strona bez budowania i bez kluczy API:
 
 - mapa: [OpenFreeMap](https://openfreemap.org) i [MapLibre GL JS](https://maplibre.org) (kopia w `vendor/`)
 - trasa i wysokości: publiczny serwer [BRouter](https://brouter.de)
+- wyszukiwanie miejsc: [Open-Meteo](https://open-meteo.com) (bez klucza, tylko do użytku niekomercyjnego, dane GeoNames), a gdy nic nie znajdzie, publiczny serwer [Photon](https://photon.komoot.io) (tylko do okazjonalnego użycia)
 - cieniowanie terenu: [Terrain Tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
 
 Lokalnie: `python3 -m http.server` w katalogu repozytorium.

@@ -16,6 +16,16 @@
 html,body{height:100%}
 body{margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
 #map{flex:1;min-height:200px}
+#search{position:relative;z-index:5;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--bg)}
+.field{display:flex;align-items:center;gap:8px;border:1px solid #c9c5be;border-radius:8px;padding-left:9px}
+.field:focus-within{outline:2px solid #1660c4;outline-offset:1px}
+.field b{flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;color:#fff;font-size:13px}
+.field input{flex:1;height:42px;padding:0 6px 0 0;border:0;border-radius:8px;outline:0;background:none;color:inherit;font:inherit;text-overflow:ellipsis}
+#list{position:absolute;top:100%;left:0;right:0;margin:0;padding:0;list-style:none;background:var(--bg);box-shadow:0 8px 16px #0003;max-height:50vh;overflow-y:auto}
+#list li{padding:9px 16px;min-height:44px;border-top:1px solid var(--line);cursor:pointer}
+#list li[aria-selected=true]{background:#eceae6}
+#list li[aria-disabled]{color:var(--soft);cursor:default}
+#list small{display:block;font-size:13px;color:var(--soft)}
 .maplibregl-canvas-container.maplibregl-interactive{cursor:crosshair}
 #panel{border-top:1px solid var(--line);padding:12px 16px 16px;max-height:62vh;overflow-y:auto}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -43,6 +53,7 @@ svg text{fill:var(--soft)}svg .pct{font-weight:650}
 @media(max-width:600px){
   #panel{padding:8px 12px 12px;max-height:66vh}
   .bar p{flex-basis:100%;font-size:15px}
+  .bar p.hint{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
   .bar select{flex:1}
   dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 8px;margin:10px 0 8px}
   dd{font-size:19px}
@@ -58,10 +69,15 @@ td i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:
 </style>
 </head>
 <body>
+<div id="search">
+  <label class="field"><b style="background:#1660c4">A</b><input id="from" placeholder="Start" aria-label="Start" role="combobox" aria-expanded="false" aria-controls="list" aria-autocomplete="list" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></label>
+  <label class="field"><b style="background:#b3122a">B</b><input id="to" placeholder="Koniec" aria-label="Koniec" role="combobox" aria-expanded="false" aria-controls="list" aria-autocomplete="list" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></label>
+  <ul id="list" role="listbox" aria-label="Podpowiedzi" hidden></ul>
+</div>
 <div id="map"></div>
 <section id="panel">
   <div class="bar">
-    <p id="msg" role="status">Kliknij na mapie początek podjazdu.</p>
+    <p id="msg" role="status">Wpisz start i koniec podjazdu albo kliknij je na mapie.</p>
     <select id="profile" aria-label="Rodzaj trasy">
       <option value="fastbike">Szosa</option>
       <option value="trekking">Trekking</option>
@@ -172,7 +188,7 @@ const dot = new maplibregl.Marker({element: dotEl});
 const ready = new Promise(ok => map.once('style.load', () => {
   const layers = map.getStyle().layers, before = layers.find(l => l.type === 'line')?.id;
   map.addSource('dem', {type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 13,
-    attribution: '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a> · trasa <a href="https://brouter.de">BRouter</a>'});
+    attribution: '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a> · trasa <a href="https://brouter.de">BRouter</a> · miejsca <a href="https://open-meteo.com">Open-Meteo</a> (<a href="https://www.geonames.org">GeoNames</a>), <a href="https://photon.komoot.io">Photon</a>'});
   map.addLayer({id: 'hills', type: 'hillshade', source: 'dem', paint: {'hillshade-exaggeration': .35}}, before);
   map.addSource('route', {type: 'geojson', data: {type: 'FeatureCollection', features: []}});
   const layout = {'line-cap': 'round', 'line-join': 'round'};
@@ -180,13 +196,20 @@ const ready = new Promise(ok => map.once('style.load', () => {
   map.addLayer({id: 'route', type: 'line', source: 'route', layout, paint: {'line-color': ['get', 'c'], 'line-width': 6}});
   ok();
 }));
-function pin(i, lngLat) {
+const fields = [$('from'), $('to')], names = ['', ''];
+function pin(i, lngLat, name = 'Punkt na mapie') {
+  fields[i].value = names[i] = name;
   if (!pins[i]) {
     const el = Object.assign(document.createElement('div'), {className: 'pin', textContent: 'AB'[i], title: i ? 'Koniec' : 'Start'});
     el.style.background = i ? '#b3122a' : '#1660c4';
     pins[i] = new maplibregl.Marker({element: el, draggable: true}).setLngLat(lngLat).addTo(map);
-    pins[i].on('dragend', update);
+    pins[i].on('dragend', () => { pin(i, pins[i].getLngLat()); update(); });
   } else pins[i].setLngLat(lngLat);
+}
+function unpin(i) {
+  pins[i]?.remove();
+  pins[i] = null;
+  fields[i].value = names[i] = '';
 }
 map.on('click', ev => {
   const i = pins.indexOf(null);
@@ -196,7 +219,7 @@ map.on('click', ev => {
 });
 
 /* ---------- przepływ ---------- */
-function say(t, err) { $('msg').textContent = t; $('msg').className = err ? 'err' : ''; }
+function say(t, cls = '') { $('msg').textContent = t; $('msg').className = cls; }
 async function drawRoute() {
   await ready;
   const features = climb ? split(climb, segLen).map(s => ({type: 'Feature', properties: {c: color(s.g)},
@@ -211,17 +234,23 @@ function showClimb(c) {
   drawRoute();
   map.resize();
 }
+async function get(url, params, signal, ms) {
+  const c = new AbortController(), stop = () => c.abort(), t = setTimeout(stop, ms);
+  signal.addEventListener('abort', stop);
+  try {
+    const r = await fetch(url + '?' + new URLSearchParams(params), {signal: c.signal});
+    return {status: r.status, text: await r.text()};
+  } finally { clearTimeout(t); signal.removeEventListener('abort', stop); }
+}
 async function route(from, to, signal, retries = 2) {
   const q = [from, to].map(p => p.lng.toFixed(6) + ',' + p.lat.toFixed(6)).join('|');
-  let r;
+  let status, text;
   try {
-    r = await fetch('https://brouter.de/brouter?' + new URLSearchParams({lonlats: q, profile: $('profile').value, alternativeidx: 0, format: 'geojson'}), {signal});
-  } catch (e) {
-    if (e.name === 'AbortError') throw e;
-    throw new Error('Serwer tras nie odpowiada. Spróbuj za chwilę.');
+    ({status, text} = await get('https://brouter.de/brouter', {lonlats: q, profile: $('profile').value, alternativeidx: 0, format: 'geojson'}, signal, 20000));
+  } catch {
+    throw new Error('Serwer tras nie odpowiada. Spróbuj za chwilę.');     // przerwane zapytania pomija update()
   }
-  const text = await r.text();
-  if (/killed|watchdog/.test(text) || r.status >= 500 || r.status === 429) {   // serwer przeciążony
+  if (/killed|watchdog/.test(text) || status >= 500 || status === 429) {   // serwer przeciążony
     if (!retries) throw new Error('Serwer tras jest przeciążony. Spróbuj za chwilę.');
     await new Promise(ok => setTimeout(ok, 1500));
     signal.throwIfAborted();
@@ -239,13 +268,14 @@ async function route(from, to, signal, retries = 2) {
 async function update(fit) {
   ctl?.abort();
   const mine = ctl = new AbortController();
-  $('clear').disabled = !pins[0];
-  $('swap').disabled = !pins[1];
+  const both = pins[0] && pins[1];
+  $('clear').disabled = !pins[0] && !pins[1];
+  $('swap').disabled = !both;
   const ll = pins.filter(Boolean).map(m => m.getLngLat());
-  history.replaceState(null, '', ll.length ? '#' + ll.map(p => p.lat.toFixed(5) + ',' + p.lng.toFixed(5)).join(';') : location.pathname + location.search);
-  if (ll.length < 2) {
+  history.replaceState(null, '', pins[0] ? '#' + ll.map(p => p.lat.toFixed(5) + ',' + p.lng.toFixed(5)).join(';') : location.pathname + location.search);
+  if (!both) {
     showClimb(null);
-    return say(ll.length ? 'Teraz kliknij koniec podjazdu.' : 'Kliknij na mapie początek podjazdu.');
+    return say(pins[0] ? 'Teraz wpisz albo kliknij koniec podjazdu.' : pins[1] ? 'Teraz wpisz albo kliknij początek podjazdu.' : 'Wpisz start i koniec podjazdu albo kliknij je na mapie.');
   }
   say('Liczę profil…');
   try {
@@ -256,7 +286,11 @@ async function update(fit) {
     const e = smooth(s.pts.map(p => p[2]), s.step);
     segLen = SIZES.find(z => s.total / z <= 25) ?? 1000;
     showClimb({...s, e});
-    say('Przeciągnij A lub B, żeby zmienić odcinek.');
+    say('Przeciągnij A lub B, żeby zmienić odcinek.', 'hint');
+    // Na wąskim ekranie zwijamy podpis mapy do ikony „i”, żeby nie zasłaniał trasy
+    const note = document.querySelector('.maplibregl-ctrl-attrib.maplibregl-compact');
+    note?.classList.remove('maplibregl-compact-show');
+    note?.removeAttribute('open');
     const b = new maplibregl.LngLatBounds(), view = map.getBounds();
     s.pts.forEach(p => b.extend(p.slice(0, 2)));
     if (fit === true || !view.contains(b.getSouthWest()) || !view.contains(b.getNorthEast()))
@@ -264,12 +298,107 @@ async function update(fit) {
   } catch (err) {
     if (mine.signal.aborted) return;
     showClimb(null);
-    say(err.message, true);
+    say(err.message, 'err');
   }
 }
-$('profile').onchange = () => pins[1] && update();
-$('clear').onclick = () => { pins.forEach((m, i) => { m?.remove(); pins[i] = null; }); update(); };
-$('swap').onclick = () => { const [a, b] = pins.map(m => m.getLngLat()); pin(0, b); pin(1, a); update(); };
+$('profile').onchange = () => pins[0] && pins[1] && update();
+$('clear').onclick = () => { unpin(0); unpin(1); update(); };
+$('swap').onclick = () => { const [a, b] = pins.map(m => m.getLngLat()), [na, nb] = names; pin(0, b, nb); pin(1, a, na); update(); };
+
+/* ---------- wyszukiwanie miejsc ---------- */
+let found = [], active = -1, timer = 0, look = null;
+function closeList() {
+  clearTimeout(timer);
+  look?.abort();
+  found = []; active = -1;
+  $('list').hidden = true;
+  fields.forEach(f => { f.setAttribute('aria-expanded', 'false'); f.removeAttribute('aria-activedescendant'); });
+}
+function showList(field, note) {
+  $('list').replaceChildren(...(note ? [null] : found).map((p, i) => {
+    const li = document.createElement('li');
+    li.setAttribute('role', 'option');
+    if (!p) { li.setAttribute('aria-disabled', 'true'); li.textContent = note; return li; }
+    li.id = 'opt' + i;
+    li.append(p.name);
+    if (p.area) li.append(Object.assign(document.createElement('small'), {textContent: p.area}));
+    li.onclick = () => choose(field, i);
+    return li;
+  }));
+  $('list').hidden = false;
+  field.setAttribute('aria-expanded', 'true');
+  mark(field, note ? -1 : 0);
+}
+function mark(field, i) {
+  active = i;
+  [...$('list').children].forEach((li, k) => { li.setAttribute('aria-selected', k === i); if (k === i) li.scrollIntoView({block: 'nearest'}); });
+  if (i >= 0) field.setAttribute('aria-activedescendant', 'opt' + i); else field.removeAttribute('aria-activedescendant');
+}
+async function getJson(url, params, signal, ms) {
+  const {status, text} = await get(url, params, signal, ms);
+  if (status !== 200) throw new Error(status);
+  return JSON.parse(text);
+}
+const areaOf = (name, parts) => parts.filter((v, i) => v && v !== name && parts.indexOf(v) === i).join(', ');
+// Miejscowości, przełęcze i szczyty. Nie zna położenia mapy, więc sami układamy wyniki od najbliższych drugiemu punktowi
+async function openMeteo(q, other, signal) {
+  const d = await getJson('https://geocoding-api.open-meteo.com/v1/search', {name: q, count: other ? 30 : 6, language: 'pl', format: 'json'}, signal, 6000);
+  const all = (d.results ?? []).map(p => ({name: p.name, area: areaOf(p.name, [p.admin3, p.admin2, p.admin1, p.country]), lngLat: [p.longitude, p.latitude]}));
+  if (other) all.sort((a, b) => dist(a.lngLat, other.toArray()) - dist(b.lngLat, other.toArray()));
+  return all.slice(0, 6);
+}
+// Zapas dla ulic i drobnych miejsc. Publiczny serwer miewa awarie, stąd krótki limit czasu
+async function photon(q, other, signal) {
+  const c = other ?? map.getCenter();
+  const d = await getJson('https://photon.komoot.io/api/', {q, limit: 6, lat: c.lat.toFixed(3), lon: c.lng.toFixed(3), zoom: other ? 11 : Math.round(map.getZoom())}, signal, 3000);
+  return d.features.map(f => {
+    const p = f.properties, street = [p.street, p.housenumber].filter(Boolean).join(' ');
+    const name = p.name || street || p.city || p.county || 'Miejsce bez nazwy';
+    return {name, area: areaOf(name, [street, p.district, p.city, p.county, p.state, p.country]), lngLat: f.geometry.coordinates};
+  });
+}
+async function search(field) {
+  const q = field.value.trim(), mine = look = new AbortController(), other = pins[1 - fields.indexOf(field)]?.getLngLat();
+  let res = [], answered = false;
+  for (const source of [openMeteo, photon]) {
+    try { res = await source(q, other, mine.signal); answered = true; } catch {}
+    if (mine.signal.aborted) return;
+    if (res.length) break;
+  }
+  found = res;
+  showList(field, found.length ? '' : answered ? 'Nic nie znaleziono. Możesz kliknąć punkt na mapie.' : 'Wyszukiwarka nie odpowiada. Możesz kliknąć punkt na mapie.');
+}
+function choose(field, i) {
+  const p = found[i], k = fields.indexOf(field);
+  pin(k, p.lngLat, p.name);
+  closeList();
+  field.blur();
+  if (!pins[1 - k]) map.jumpTo({center: p.lngLat, zoom: 13});
+  update(true);
+}
+for (const f of fields) {
+  const k = fields.indexOf(f);
+  f.onfocus = () => f.select();
+  f.oninput = () => {
+    closeList();
+    if (f.value.trim().length > 2) timer = setTimeout(search, 350, f);
+  };
+  f.onkeydown = ev => {
+    if (ev.key === 'Escape') { closeList(); f.value = names[k]; }
+    else if (ev.key === 'Enter') { ev.preventDefault(); if (found[active]) choose(f, active); }
+    else if (found.length && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {
+      ev.preventDefault();
+      mark(f, (active + (ev.key === 'ArrowDown' ? 1 : -1) + found.length) % found.length);
+    }
+  };
+  f.onblur = () => {
+    closeList();
+    if (!f.value.trim() && pins[k]) { unpin(k); update(); }
+    else f.value = names[k];      // wpisany tekst bez wyboru z listy niczego nie zmienia
+  };
+}
+// Dotknięcie podpowiedzi nie może zabrać fokusu z pola, bo lista zniknęłaby przed kliknięciem
+$('list').onpointerdown = $('list').onmousedown = ev => ev.preventDefault();
 
 /* ---------- panel ---------- */
 function render() {
