@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Podjazdy</title>
+<meta name="description" content="Zaznacz na mapie początek i koniec podjazdu i zobacz jego profil oraz nachylenia.">
+<meta name="apple-mobile-web-app-title" content="Podjazdy">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="vendor/maplibre-gl-5.24.1/maplibre-gl.css">
+<style>
+:root{color-scheme:light;--bg:#fff;--ink:#1c1b1a;--soft:#66625d;--line:#e4e1dc;--accent:#b3122a}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+#map{flex:1;min-height:200px}
+.maplibregl-canvas-container.maplibregl-interactive{cursor:crosshair}
+#panel{border-top:1px solid var(--line);padding:12px 16px 16px;max-height:62vh;overflow-y:auto}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bar p{margin:0;flex:1 1 240px}
+.bar p.err{color:var(--accent);font-weight:600}
+button,select{font:inherit;min-height:44px;padding:0 14px;border:1px solid #c9c5be;border-radius:8px;background:#fff;color:inherit;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+button:hover:enabled,select:hover{border-color:var(--ink)}
+:focus-visible{outline:2px solid #1660c4;outline-offset:2px}
+dl{display:flex;flex-wrap:wrap;gap:6px 28px;margin:14px 0 10px}
+dl div{display:flex;flex-direction:column-reverse}
+dt{font-size:13px;color:var(--soft)}
+dd{margin:0;font-size:22px;font-weight:650;line-height:1.15;white-space:nowrap}
+.seg{display:flex;gap:0;margin:0;padding:0;border:0}
+.seg label{position:relative;cursor:pointer}
+.seg input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.seg span{display:grid;place-items:center;min-height:36px;padding:0 12px;border:1px solid #c9c5be;margin-left:-1px;font-size:14px}
+.seg label:first-of-type span{border-radius:8px 0 0 8px}.seg label:last-of-type span{border-radius:0 8px 8px 0}
+.seg input:checked+span{background:var(--ink);color:#fff;border-color:var(--ink)}
+.seg input:focus-visible+span{outline:2px solid #1660c4;outline-offset:2px}
+#chart{position:relative;margin-top:10px}
+svg{display:block;width:100%;height:210px;touch-action:pan-y;font:12px system-ui,sans-serif}
+svg text{fill:var(--soft)}svg .pct{font-weight:650}
+#tip{position:absolute;top:0;pointer-events:none;background:var(--ink);color:#fff;border-radius:6px;padding:5px 9px;font-size:13px;white-space:nowrap}
+@media(max-width:600px){
+  #panel{padding:8px 12px 12px;max-height:66vh}
+  .bar p{flex-basis:100%;font-size:15px}
+  .bar select{flex:1}
+  dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 8px;margin:10px 0 8px}
+  dd{font-size:19px}
+  svg{height:180px}
+}
+details{margin-top:8px}summary{cursor:pointer;padding:8px 0}
+table{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;width:100%;max-width:520px}
+th,td{text-align:right;padding:5px 8px;border-bottom:1px solid var(--line)}
+th{font-weight:500;color:var(--soft)}th:first-child,td:first-child{text-align:left}
+td i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;vertical-align:-1px;box-shadow:inset 0 0 0 1px #0002}
+.pin{width:30px;height:30px;border-radius:50%;border:3px solid #fff;box-shadow:0 1px 5px #0008;display:grid;place-items:center;color:#fff;font:700 14px/1 system-ui;cursor:grab}
+.dot{width:14px;height:14px;border-radius:50%;background:#fff;border:4px solid var(--ink);pointer-events:none}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<section id="panel">
+  <div class="bar">
+    <p id="msg" role="status">Kliknij na mapie początek podjazdu.</p>
+    <select id="profile" aria-label="Rodzaj trasy">
+      <option value="fastbike">Szosa</option>
+      <option value="trekking">Trekking</option>
+      <option value="shortest">Najkrótsza</option>
+    </select>
+    <button id="swap" disabled>Odwróć</button>
+    <button id="clear" disabled>Wyczyść</button>
+  </div>
+  <div id="out" hidden>
+    <dl id="stats"></dl>
+    <fieldset class="seg" id="segs" aria-label="Długość odcinka"></fieldset>
+    <div id="chart"><svg id="svg" role="img"></svg><div id="tip" hidden></div></div>
+    <details><summary>Lista odcinków</summary><table id="table"></table></details>
+  </div>
+</section>
+<script src="vendor/maplibre-gl-5.24.1/maplibre-gl.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+const STEP = 10;         // co ile metrów próbkujemy wysokość
+const SMOOTH = 100;      // promień wygładzania [m], dobrany na znanych podjazdach
+const MAX_KM = 80;
+const SIZES = [100, 200, 500, 1000];
+// Progi nachylenia [%]: jasny = łagodnie, ciemny = stromo. Zjazd jest niebieskoszary.
+const BINS = [[-1, '#a9bccb'], [3, '#ffeda0'], [6, '#fec44f'], [9, '#fc8d3c'], [12, '#e3301f'], [15, '#a50f26'], [Infinity, '#4d0a1c']];
+const color = g => BINS.find(b => g < b[0])[1];
+const lightFill = g => g < 9;
+const num = (v, d = 0) => v.toLocaleString('pl-PL', {minimumFractionDigits: d, maximumFractionDigits: d}).replace(/^-(?=[0,]*$)/, '').replace('-', '−');
+const pct = g => num(g, 1) + '%';
+
+/* ---------- geometria i wysokości ---------- */
+const rad = Math.PI / 180;
+function dist(a, b) {
+  const s = Math.sin((b[1] - a[1]) * rad / 2) ** 2 + Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin((b[0] - a[0]) * rad / 2) ** 2;
+  return 12742017.6 * Math.asin(Math.sqrt(s));
+}
+// Równomierne próbki [lon, lat, wysokość] wzdłuż trasy
+function resample(line) {
+  const cum = [0];
+  for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + dist(line[i - 1], line[i]));
+  const total = cum.at(-1), n = Math.max(2, Math.round(total / STEP)), pts = [];
+  for (let k = 0, i = 1; k <= n; k++) {
+    const d = total * k / n;
+    while (i < line.length - 1 && cum[i] < d) i++;
+    const t = cum[i] > cum[i - 1] ? (d - cum[i - 1]) / (cum[i] - cum[i - 1]) : 0;
+    const p = line[i - 1].map((v, j) => v + (line[i][j] - v) * t);
+    pts.push(p);
+  }
+  return {pts, total, step: total / n};
+}
+// Lokalna regresja liniowa: wygładza szum, a na końcach trasy nie spłaszcza nachylenia
+function smooth(e, step) {
+  const r = Math.round(SMOOTH / step);
+  return e.map((_, i) => {
+    let sw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (let j = Math.max(0, i - r); j <= Math.min(e.length - 1, i + r); j++) {
+      const x = j - i, w = 1 - (Math.abs(x) / (r + 1)) ** 2;
+      sw += w; sx += w * x; sy += w * e[j]; sxx += w * x * x; sxy += w * x * e[j];
+    }
+    const det = sw * sxx - sx * sx;
+    return det ? (sy * sxx - sx * sxy) / det : e[i];
+  });
+}
+// Suma podejść z progiem 3 m, żeby szum danych nie dodawał przewyższenia
+function ascent(e) {
+  let up = 0, low = e[0], high = e[0], rising = false;
+  for (const v of e) {
+    if (rising) {
+      if (v > high) high = v;
+      else if (high - v > 3) { up += high - low; low = v; rising = false; }
+    } else if (v < low) low = v;
+    else if (v - low > 3) { high = v; rising = true; }
+  }
+  return rising ? up + high - low : up;
+}
+function steepest(e, step, len) {
+  const k = Math.round(len / step);
+  if (k >= e.length) return null;
+  let best = {g: -Infinity};
+  for (let i = 0; i + k < e.length; i++) {
+    const g = (e[i + k] - e[i]) / (k * step) * 100;
+    if (g > best.g) best = {g, from: i * step};
+  }
+  return best;
+}
+function split({e, step, total}, len) {
+  const n = Math.max(1, Math.floor(total / len) + (total % len >= len / 2 ? 1 : 0)), out = [];
+  for (let i = 0; i < n; i++) {
+    const a = Math.round(i * len / step), b = i === n - 1 ? e.length - 1 : Math.round((i + 1) * len / step);
+    out.push({a, b, from: a * step, to: b * step, dh: e[b] - e[a], g: (e[b] - e[a]) / ((b - a) * step) * 100});
+  }
+  return out;
+}
+
+/* ---------- mapa ---------- */
+const pins = [null, null];      // [start, koniec]
+let climb = null, segLen = 100, ctl = null;
+const saved = location.hash.slice(1).split(';').map(p => p.split(',').map(Number)).filter(p => p.length === 2 && p.every(Number.isFinite));
+const map = new maplibregl.Map({container: 'map', style: 'https://tiles.openfreemap.org/styles/liberty', center: [19.6, 50.2], zoom: 7, maxPitch: 0, dragRotate: false,
+  locale: {'NavigationControl.ZoomIn': 'Przybliż', 'NavigationControl.ZoomOut': 'Oddal', 'GeolocateControl.FindMyLocation': 'Moja lokalizacja'}});
+map.touchZoomRotate.disableRotation();
+map.addControl(new maplibregl.NavigationControl({showCompass: false}));
+map.addControl(new maplibregl.GeolocateControl({}));
+map.addControl(new maplibregl.ScaleControl({}));
+const dotEl = Object.assign(document.createElement('div'), {className: 'dot'});
+const dot = new maplibregl.Marker({element: dotEl});
+const ready = new Promise(ok => map.once('style.load', () => {
+  const layers = map.getStyle().layers, before = layers.find(l => l.type === 'line')?.id;
+  map.addSource('dem', {type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 13,
+    attribution: '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a> · trasa <a href="https://brouter.de">BRouter</a>'});
+  map.addLayer({id: 'hills', type: 'hillshade', source: 'dem', paint: {'hillshade-exaggeration': .35}}, before);
+  map.addSource('route', {type: 'geojson', data: {type: 'FeatureCollection', features: []}});
+  const layout = {'line-cap': 'round', 'line-join': 'round'};
+  map.addLayer({id: 'route-case', type: 'line', source: 'route', layout, paint: {'line-color': '#1c1b1a', 'line-width': 9}});
+  map.addLayer({id: 'route', type: 'line', source: 'route', layout, paint: {'line-color': ['get', 'c'], 'line-width': 6}});
+  ok();
+}));
+function pin(i, lngLat) {
+  if (!pins[i]) {
+    const el = Object.assign(document.createElement('div'), {className: 'pin', textContent: 'AB'[i], title: i ? 'Koniec' : 'Start'});
+    el.style.background = i ? '#b3122a' : '#1660c4';
+    pins[i] = new maplibregl.Marker({element: el, draggable: true}).setLngLat(lngLat).addTo(map);
+    pins[i].on('dragend', update);
+  } else pins[i].setLngLat(lngLat);
+}
+map.on('click', ev => {
+  const i = pins.indexOf(null);
+  if (i < 0) return;
+  pin(i, ev.lngLat);
+  update();
+});
+
+/* ---------- przepływ ---------- */
+function say(t, err) { $('msg').textContent = t; $('msg').className = err ? 'err' : ''; }
+async function drawRoute() {
+  await ready;
+  const features = climb ? split(climb, segLen).map(s => ({type: 'Feature', properties: {c: color(s.g)},
+    geometry: {type: 'LineString', coordinates: climb.pts.slice(s.a, s.b + 1).map(p => p.slice(0, 2))}})) : [];
+  map.getSource('route').setData({type: 'FeatureCollection', features});
+}
+function showClimb(c) {
+  climb = c;
+  $('out').hidden = !c;
+  dot.remove();
+  if (c) render();
+  drawRoute();
+  map.resize();
+}
+async function route(from, to, signal, retries = 2) {
+  const q = [from, to].map(p => p.lng.toFixed(6) + ',' + p.lat.toFixed(6)).join('|');
+  let r;
+  try {
+    r = await fetch('https://brouter.de/brouter?' + new URLSearchParams({lonlats: q, profile: $('profile').value, alternativeidx: 0, format: 'geojson'}), {signal});
+  } catch (e) {
+    if (e.name === 'AbortError') throw e;
+    throw new Error('Serwer tras nie odpowiada. Spróbuj za chwilę.');
+  }
+  const text = await r.text();
+  if (/killed|watchdog/.test(text) || r.status >= 500 || r.status === 429) {   // serwer przeciążony
+    if (!retries) throw new Error('Serwer tras jest przeciążony. Spróbuj za chwilę.');
+    await new Promise(ok => setTimeout(ok, 1500));
+    signal.throwIfAborted();
+    return route(from, to, signal, retries - 1);
+  }
+  let line;
+  try { line = JSON.parse(text).features[0].geometry.coordinates; }
+  catch { throw new Error(/not mapped|position/.test(text) ? 'Brak drogi w pobliżu jednego z punktów. Przesuń go bliżej drogi.' : 'Nie udało się wyznaczyć trasy między tymi punktami.'); }
+  // Pojedyncze punkty mogą nie mieć wysokości: bierzemy najbliższą znaną
+  const known = line.filter(p => Number.isFinite(p[2]));
+  if (!known.length) throw new Error('Brak danych o wysokości dla tej trasy.');
+  let last = known[0][2];
+  return line.map(p => [p[0], p[1], last = Number.isFinite(p[2]) ? p[2] : last]);
+}
+async function update(fit) {
+  ctl?.abort();
+  const mine = ctl = new AbortController();
+  $('clear').disabled = !pins[0];
+  $('swap').disabled = !pins[1];
+  const ll = pins.filter(Boolean).map(m => m.getLngLat());
+  history.replaceState(null, '', ll.length ? '#' + ll.map(p => p.lat.toFixed(5) + ',' + p.lng.toFixed(5)).join(';') : location.pathname + location.search);
+  if (ll.length < 2) {
+    showClimb(null);
+    return say(ll.length ? 'Teraz kliknij koniec podjazdu.' : 'Kliknij na mapie początek podjazdu.');
+  }
+  say('Liczę profil…');
+  try {
+    if (dist(ll[0].toArray(), ll[1].toArray()) > MAX_KM * 1000) throw new Error('Punkty są za daleko od siebie (limit ' + MAX_KM + ' km).');
+    const line = await route(ll[0], ll[1], mine.signal);
+    const s = resample(line);
+    if (s.total < 100) throw new Error('Odcinek jest krótszy niż 100 m. Rozsuń punkty.');
+    const e = smooth(s.pts.map(p => p[2]), s.step);
+    segLen = SIZES.find(z => s.total / z <= 25) ?? 1000;
+    showClimb({...s, e});
+    say('Przeciągnij A lub B, żeby zmienić odcinek.');
+    const b = new maplibregl.LngLatBounds(), view = map.getBounds();
+    s.pts.forEach(p => b.extend(p.slice(0, 2)));
+    if (fit === true || !view.contains(b.getSouthWest()) || !view.contains(b.getNorthEast()))
+      map.fitBounds(b, {padding: {top: 45, bottom: 75, left: 45, right: 60}, duration: fit === true ? 0 : 500});
+  } catch (err) {
+    if (mine.signal.aborted) return;
+    showClimb(null);
+    say(err.message, true);
+  }
+}
+$('profile').onchange = () => pins[1] && update();
+$('clear').onclick = () => { pins.forEach((m, i) => { m?.remove(); pins[i] = null; }); update(); };
+$('swap').onclick = () => { const [a, b] = pins.map(m => m.getLngLat()); pin(0, b); pin(1, a); update(); };
+
+/* ---------- panel ---------- */
+function render() {
+  const {e, step, total} = climb, dh = e.at(-1) - e[0];
+  const rows = [[num(total / 1000, 2) + ' km', 'długość'], [pct(dh / total * 100), 'średnio'], [num(ascent(e)) + ' m', 'suma podejść']];
+  for (const [len, name] of [[100, '100 m'], [500, '500 m'], [1000, '1 km']]) {
+    const s = steepest(e, step, len);
+    if (s && total >= len * 1.5) rows.push([pct(s.g), 'maks. na ' + name]);
+  }
+  $('stats').innerHTML = rows.map(([v, l]) => `<div><dt>${l}</dt><dd>${v}</dd></div>`).join('');
+  const fits = SIZES.filter((z, i) => !i || total >= z * 2);
+  $('segs').innerHTML = fits.map(z => `<label><input type="radio" name="seg" value="${z}" ${z === segLen ? 'checked' : ''}><span>${z < 1000 ? z + ' m' : '1 km'}</span></label>`).join('');
+  draw();
+}
+$('segs').onchange = ev => { segLen = +ev.target.value; draw(); drawRoute(); };
+let scale = null;
+function draw() {
+  if (!climb) return;
+  const {e, step, total} = climb, segs = split(climb, segLen);
+  const W = $('svg').clientWidth, H = $('svg').clientHeight, L = 46, R = 10, T = 26, B = 24;
+  if (!W) return;
+  const lo = Math.min(...e), hi = Math.max(...e), span = Math.max(hi - lo, 20), base = lo - span * .3;
+  const x = d => L + d / total * (W - L - R), y = h => H - B - (h - base) / (lo + span - base) * (H - B - T);
+  const nice = (range, count) => { const p = 10 ** Math.floor(Math.log10(range / count)); return [1, 2, 5, 10].map(k => k * p).find(s => range / s <= count); };
+  let out = '';
+  const ys = nice(span, 4);
+  for (let h = Math.ceil(lo / ys) * ys; h <= lo + span; h += ys)
+    out += `<line x1="${L}" x2="${W - R}" y1="${y(h)}" y2="${y(h)}" stroke="#e4e1dc"/><text x="${L - 6}" y="${y(h) + 4}" text-anchor="end">${num(h)}</text>`;
+  for (const s of segs) {
+    let p = `M${x(s.from)},${H - B}`;
+    for (let i = s.a; i <= s.b; i++) p += `L${x(i * step).toFixed(1)},${y(e[i]).toFixed(1)}`;
+    out += `<path d="${p}L${x(s.to)},${H - B}Z" fill="${color(s.g)}" stroke="#fff" stroke-width="1"/>`;
+    const w = x(s.to) - x(s.from), t = num(s.g, w > 36 ? 1 : 0) + (w > 46 ? '%' : '');
+    if (w > 17) out += `<text class="pct" x="${(x(s.from) + x(s.to)) / 2}" y="${H - B - 8}" text-anchor="middle" style="fill:${lightFill(s.g) ? '#1c1b1a' : '#fff'}">${t}</text>`;
+  }
+  out += `<path d="M${e.map((h, i) => x(i * step).toFixed(1) + ',' + y(h).toFixed(1)).join('L')}" fill="none" stroke="#1c1b1a" stroke-width="2" stroke-linejoin="round"/>`;
+  const xs = nice(total / 1000, W < 500 ? 5 : 10);
+  for (let k = 0; k * xs <= total / 1000 + 1e-9; k++) {
+    const d = k * xs * 1000;
+    out += `<text x="${x(d)}" y="${H - 6}" text-anchor="${x(d) > W - 24 ? 'end' : 'middle'}">${num(k * xs, xs < .1 ? 2 : xs < 1 ? 1 : 0)}${k ? '' : ' km'}</text>`;
+  }
+  out += `<g id="cross" visibility="hidden"><line y1="${T - 4}" y2="${H - B}" stroke="#1c1b1a" stroke-dasharray="3 3"/><circle r="5" fill="#fff" stroke="#1c1b1a" stroke-width="3"/></g>`;
+  $('svg').innerHTML = out;
+  $('svg').setAttribute('aria-label', `Profil wysokości: ${num(total / 1000, 1)} km, od ${num(e[0])} do ${num(e.at(-1))} m`);
+  $('table').innerHTML = '<tr><th>Odcinek</th><th>Nachylenie</th><th>Różnica</th><th>Wysokość na końcu</th></tr>' + segs.map(s =>
+    `<tr><td><i style="background:${color(s.g)}"></i>${num(s.from / 1000, 1)}–${num(s.to / 1000, 1)} km</td><td>${pct(s.g)}</td><td>${num(s.dh)} m</td><td>${num(e[s.b])} m</td></tr>`).join('');
+  $('tip').hidden = true;
+  scale = {x, y, segs, L, R, W};
+}
+function hover(ev) {
+  if (!climb || !scale) return;
+  const {x, y, segs, L, R, W} = scale, {e, step, total, pts} = climb;
+  const px = ev.clientX - $('svg').getBoundingClientRect().left;
+  const i = Math.round(Math.min(1, Math.max(0, (px - L) / (W - L - R))) * (e.length - 1)), s = segs.find(s => i <= s.b);
+  const c = $('cross'), cx = x(i * step);
+  c.setAttribute('visibility', 'visible');
+  c.firstChild.setAttribute('x1', cx); c.firstChild.setAttribute('x2', cx);
+  c.lastChild.setAttribute('cx', cx); c.lastChild.setAttribute('cy', y(e[i]));
+  $('tip').hidden = false;
+  $('tip').textContent = `${num(i * step / 1000, 2)} km · ${num(e[i])} m · ${pct(s.g)}`;
+  const w = $('tip').offsetWidth;
+  $('tip').style.left = Math.min(W - w, Math.max(0, cx - w / 2)) + 'px';
+  dot.setLngLat(pts[i].slice(0, 2)).addTo(map);
+}
+function leave() { $('cross')?.setAttribute('visibility', 'hidden'); $('tip').hidden = true; dot.remove(); }
+$('svg').addEventListener('pointermove', hover);
+$('svg').addEventListener('pointerdown', hover);
+$('svg').addEventListener('pointerleave', leave);
+$('svg').addEventListener('pointercancel', leave);
+const ro = new ResizeObserver(draw);
+ro.observe($('chart'));
+
+if (saved.length) { saved.slice(0, 2).forEach(([lat, lng], i) => pin(i, {lng, lat})); map.jumpTo({center: [saved[0][1], saved[0][0]], zoom: 13}); update(true); }
+}
+</script>
+</body>
+</html>
