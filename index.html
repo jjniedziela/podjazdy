@@ -310,10 +310,8 @@ function inView(pts) {
   return pts.every(pt => { const {x, y} = map.project(pt.slice(0, 2)); return x > p.left - 20 && x < w - p.right + 20 && y > p.top - 20 && y < h - p.bottom + 20; });
 }
 
-/* ---------- wysokie punkty dostępne drogą (punkty.json z tools/punkty.py) ---------- */
+/* ---------- wysokie punkty dostępne drogą (kafelki punkty/ z tools/punkty.py) ---------- */
 const KINDS = {przelecz: ['Przełęcz', 'M4 8c5 0 5 9 8 9s3-9 8-9'], szczyt: ['Szczyt', 'M4 18l8-12 8 12z'], koniec: ['Koniec drogi', 'M12 19V7M6 7h12'], droga: ['Najwyższy punkt drogi', 'M5 15l7-7 7 7']};
-const spots = fetch('punkty.json').then(r => r.json()).then(list => ({type: 'FeatureCollection', features: list.map(([lon, lat, h, climb, kind, name]) =>
-  ({type: 'Feature', properties: {h, climb, kind, name}, geometry: {type: 'Point', coordinates: [lon, lat]}}))})).catch(() => null);
 function spotIcon(path) {
   const c = document.createElement('canvas'), g = c.getContext('2d'), k = 3;
   c.width = c.height = 28 * k;
@@ -324,14 +322,13 @@ function spotIcon(path) {
   g.lineWidth = 3.2; g.lineCap = g.lineJoin = 'round'; g.stroke(new Path2D(path));
   return g.getImageData(0, 0, c.width, c.height);
 }
-async function addSpots() {
-  const data = await spots;
-  if (!data || map.getSource('spots')) return;
+function addSpots() {
+  if (map.getSource('spots')) return;
   for (const k in KINDS) if (!map.hasImage(k)) map.addImage(k, spotIcon(KINDS[k][1]), {pixelRatio: 3});
-  map.addSource('spots', {type: 'geojson', data});
-  map.addLayer({id: 'spots', type: 'symbol', source: 'spots',
+  map.addSource('spots', {type: 'vector', tiles: [new URL('punkty/', location.href.split('#')[0]).href + '{z}/{x}/{y}.pbf'], minzoom: 4, maxzoom: 9});
+  map.addLayer({id: 'spots', type: 'symbol', source: 'spots', 'source-layer': 'punkty',
     // Im dalej od ziemi, tym tylko większe podjazdy; przełęcze widać trochę wcześniej
-    filter: ['>=', ['+', ['get', 'climb'], ['case', ['==', ['get', 'kind'], 'przelecz'], 150, 0]], ['step', ['zoom'], 600, 7, 500, 8, 400, 9, 300, 10, 200, 11, 0]],
+    filter: ['>=', ['+', ['get', 'climb'], ['case', ['==', ['get', 'kind'], 'przelecz'], 150, 0]], ['step', ['zoom'], 1200, 5, 900, 6, 600, 7, 500, 8, 400, 9, 300, 10, 200, 11, 0]],
     layout: {
       'icon-image': ['get', 'kind'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 6, .65, 11, 1], 'icon-padding': 3,
       'symbol-sort-key': ['-', ['case', ['==', ['get', 'kind'], 'przelecz'], -300, 0], ['get', 'climb']],
