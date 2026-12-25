@@ -5,10 +5,11 @@ Dane: drogi, szczyty i przełęcze z kafelków OpenFreeMap (OpenStreetMap), wyso
 dodatkowe przełęcze z GeoNames przez Open-Meteo (część przełęczy jest w OSM oznaczona tylko na drodze i nie trafia do kafelków).
 Użycie: pip install numpy scipy pillow requests mapbox-vector-tile
         python3 tools/punkty.py KATALOG_ROBOCZY [lon_min lat_min lon_max lat_max]
-Cała Europa to ok. 900 tys. kafelków (15-20 GB pobierania) i ponad godzina liczenia. Wyniki pośrednie zostają w katalogu
-roboczym, więc przerwane uruchomienie można wznowić tym samym poleceniem.
+Cała Europa to ok. 900 tys. kafelków (ok. 20 GB pobierania i tyle samo miejsca na dysku) i ponad godzina liczenia. Kafelki
+(v, d) i wyniki kroków (r, s, t, n) zostają w katalogu roboczym, więc przerwane uruchomienie można wznowić tym samym
+poleceniem, a po zmianie obliczeń wystarczy usunąć katalogi r, s i t.
 """
-import gzip, io, json, math, os, shutil, sys, threading, time, urllib.parse
+import gzip, io, json, math, os, shutil, sys, threading, time, unicodedata, urllib.parse
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 import numpy as np
 import requests
@@ -29,10 +30,18 @@ MIN_GRADE = .03                 # podjazd musi mieć średnio co najmniej 3%
 MAX_DIST = 9000                 # jak daleko w dół drogą szukamy początku podjazdu [m]
 PEAK_R = 700                    # punkt musi być najwyższy na drogach w tym promieniu [m]
 SPACING, PASS_SPACING = 900, 300        # najmniejszy odstęp między punktami i między dwiema przełęczami [m]
-ROADS = {'motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'track'}
+ROADS = {'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'track'}
 # Najmniejsze przewyższenie pokazywane na danym przybliżeniu; ta sama skala jest w filtrze warstwy w index.html
 LEVELS = {4: 1200, 5: 900, 6: 600, 7: 500, 8: 400, 9: 0}
 PASS_BONUS = 150
+# Początki nazw przełęczy w GeoNames i przełęcze alpejskie, których nazwa zaczyna się od nazwy własnej (API szuka tylko po początku)
+PASS_WORDS = {'PL': 'Przełęcz', 'SK': 'Sedlo', 'CZ': 'Sedlo', 'SI': 'Prelaz,Sedlo', 'HR': 'Prijevoj,Prelaz', 'BA': 'Prijevoj,Prevoj,Prelaz', 'RS': 'Prevoj,Prelaz', 'ME': 'Prevoj,Prelaz',
+              'RO': 'Pasul', 'BG': 'Prohod,Prokhod', 'AL': 'Qafa', 'IT': 'Passo,Colle,Valico,Sella,Forcella', 'FR': "Col de,Col du,Col des,Col d',Col de la,Port de", 'ES': 'Puerto de,Puerto del,Collado de,Coll de,Alto de',
+              'PT': 'Portela', 'CH': 'Passo,Col de,Col du,Pass', 'AT': 'Pass'}
+ALPS = '''Furkapass Grimselpass Nufenenpass Julierpass Flüelapass Albulapass Berninapass Splügenpass Oberalppass Lukmanierpass Brünigpass Jaunpass Simplonpass Malojapass Ofenpass Klausenpass Sustenpass
+Pragelpass Glaubenbielenpass Glaubenbergpass Gurnigelpass Ibergeregg Sattelegg Schwägalppass Wolfgangpass Lenzerheidepass Passwang Hulftegg Ächerlipass Brennerpass Jaufenpass Penserjoch Gerlospass Reschenpass Arlbergpass
+Flexenpass Hochtannbergpass Bielerhöhe Furkajoch Faschinajoch Hahntennjoch Fernpass Plöckenpass Nassfeldpass Wurzenpass Loiblpass Seebergsattel Radstädter_Tauernpass Katschbergpass Sölkpass Pötschenpass Gaberl Pyhrnpass
+Präbichl Semmering Gailbergsattel Filzensattel Dientner_Sattel Würzjoch Karerpass Mendelpass Gampenjoch Riedbergpass Oberjoch Sudelfeld'''.split()
 
 def tx(lon, z): return (lon + 180) / 360 * 2 ** z
 def ty(lat, z): return (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * 2 ** z
@@ -60,15 +69,20 @@ def cached(name, make):
     json.dump(data, open(tmp, 'w'), ensure_ascii=False); os.replace(tmp, path)
     return data
 def tiles_url(): return json.loads(get('https://tiles.openfreemap.org/planet'))['tiles'][0]
+def stored(path, make):
+    """Pobrany kafelek zapisany w katalogu roboczym."""
+    if os.path.exists(path): return open(path, 'rb').read()
+    data = make(); tmp = f'{path}.{os.getpid()}'
+    open(tmp, 'wb').write(data); os.replace(tmp, path)
+    return data
 def vec(z, x, y): return get(cached('url', tiles_url).replace('{z}', str(z)).replace('{x}', str(x)).replace('{y}', str(y)))
 def dem(z, x, y):
-    data = get(f'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png')
+    data = stored(f'{WORK}/d/{z}_{x}_{y}.png', lambda: get(f'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'))
     if not data: return np.zeros((256, 256), np.float32)
     a = np.asarray(Image.open(io.BytesIO(data)).convert('RGB')).astype(np.float32)
     return a[..., 0] * 256 + a[..., 1] + a[..., 2] / 256 - 32768
-def decode(data, *layers):
-    """Czyta tylko potrzebne warstwy: kafelek to ciąg rekordów (tag 0x1a, długość, warstwa), a warstwa zawiera nazwę (tag 0x0a)."""
-    import mapbox_vector_tile
+def pick(data, *layers):
+    """Zostawia tylko potrzebne warstwy: kafelek to ciąg rekordów (tag 0x1a, długość, warstwa), a warstwa zawiera nazwę (tag 0x0a)."""
     i, keep = 0, b''
     while i < len(data):
         j, size, shift = i + 1, 0, 0
@@ -79,9 +93,30 @@ def decode(data, *layers):
         if data[i] != 0x1a: raise ValueError('uszkodzony kafelek')
         if any(b'\x0a' + bytes([len(l)]) + l.encode() in body[:40] for l in layers): keep += data[i:j + size]
         i = j + size
-    return mapbox_vector_tile.decode(keep, default_options={'y_coord_down': True}) if keep else {}
+    return keep
+def decode(data):
+    import mapbox_vector_tile
+    return mapbox_vector_tile.decode(data, default_options={'y_coord_down': True}) if data else {}
 def lines(g):
     return [g['coordinates']] if g['type'] == 'LineString' else g['coordinates'] if g['type'] == 'MultiLineString' else []
+CYRILLIC = dict(zip('абвгґдеєжзиіїйклмнопрстуфхцчшщъыьэюяёјљњћђџѓќѕ', 'a b w g g d e je ż z i i ji j k l m n o p r s t u f ch c cz sz szt a y  e ju ja jo j lj nj ć đ dż g k dz'.split(' ')))
+GREEK = {'ου': 'u', 'μπ': 'b', 'ντ': 'd', 'γκ': 'g', 'γγ': 'ng', 'αι': 'e', 'ει': 'i', 'οι': 'i', **dict(zip('αβγδεζηθικλμνξοπρσςτυφχψω', 'a w g d e z i th i k l m n x o p r s s t i f ch ps o'.split()))}
+def latin(name):
+    """Zapis łaciński dla nazw, które w danych go nie mają."""
+    if not any('\u0370' <= c <= '\u052f' for c in name): return name
+    greek = lambda w: ''.join(c for c in unicodedata.normalize('NFD', w) if c != '\u0301')
+    out = []
+    for word in name.split(' '):
+        w, i, t = greek(word.lower()) if any('\u0370' <= c <= '\u03ff' for c in word) else word.lower(), 0, ''
+        while i < len(w):
+            n = 2 if w[i:i + 2] in GREEK else 1
+            t += GREEK.get(w[i:i + n], CYRILLIC.get(w[i], w[i])); i += n
+        out.append(t[:1].upper() + t[1:] if word[:1].isupper() else t)
+    return ' '.join(out)
+def short(name):
+    """Jedna nazwa z kilku: „Jouf de Sela - Passo Sella - Sellajoch” to „Passo Sella”."""
+    name = name.split(' / ')[0].split(' (')[0]
+    return latin(next((q for q in name.split(' - ') if q.startswith('Passo ')), name))
 def title(p):
     """Nazwa po polsku albo w oryginale; inne alfabety w zapisie łacińskim."""
     name = p.get('name') or ''
@@ -92,6 +127,7 @@ def usable(p):
     c = p.get('class')
     if c not in ROADS or p.get('access') == 'no' or p.get('bicycle') == 'no' or p.get('surface') == 'unpaved': return False
     if c == 'track': return p.get('surface') == 'paved'
+    if c == 'trunk' and p.get('expressway'): return False
     return p.get('service') not in ('driveway', 'parking_aisle', 'drive-through')
 
 def find_tiles():
@@ -120,18 +156,20 @@ def roads(args):
     key, tiles = args; X, Y = map(int, key.split('_')); sad = f'{WORK}/s/{key}.json'
     if os.path.exists(sad): return json.load(open(sad))
     x0, y0, saddles = X * CHUNK, Y * CHUNK, []
-    grid = np.zeros((SIZE, SIZE), bool)
+    grid, dark = np.zeros((SIZE, SIZE), bool), np.zeros((SIZE, SIZE), bool)
+    layers = lambda c: stored(f'{WORK}/v/{c[0]}_{c[1]}.pbf', lambda: pick(vec(Z, *c), 'transportation', 'mountain_peak'))
     with ThreadPoolExecutor(6) as net:
         half = {(x >> 1, y >> 1) for x, y in tiles}
         heights = {c: net.submit(dem, 12, *c) for c in half}
-        for (x, y), data in zip(tiles, net.map(lambda c: vec(Z, *c), tiles)):
-            tile = decode(data, 'transportation', 'mountain_peak'); L = tile.get('transportation')
+        for (x, y), data in zip(tiles, net.map(layers, tiles)):
+            tile = decode(data); L = tile.get('transportation')
             if L:
-                im = Image.new('1', (PX, PX)); dr = ImageDraw.Draw(im); k = PX / L['extent']
+                im = [Image.new('1', (PX, PX)) for _ in range(2)]; dr = [ImageDraw.Draw(i) for i in im]; k = PX / L['extent']
                 for f in L['features']:
                     if usable(f['properties']):
-                        for l in lines(f['geometry']): dr.line([(a * k, b * k) for a, b in l], fill=1)
-                grid[(y - y0) * PX:(y - y0 + 1) * PX, (x - x0) * PX:(x - x0 + 1) * PX] = np.asarray(im)
+                        for l in lines(f['geometry']): dr[f['properties'].get('brunnel') == 'tunnel'].line([(a * k, b * k) for a, b in l], fill=1)
+                at = slice((y - y0) * PX, (y - y0 + 1) * PX), slice((x - x0) * PX, (x - x0 + 1) * PX)
+                grid[at] = np.asarray(im[0]) | np.asarray(im[1]); dark[at] = np.asarray(im[1]) & ~np.asarray(im[0])
             L = tile.get('mountain_peak')
             for f in L['features'] if L else []:
                 p, g = f['properties'], f['geometry']
@@ -143,7 +181,12 @@ def roads(args):
             i, j = (u - x0 // 2) * 256, (v - y0 // 2) * 256; big[j:j + 256, i:i + 256] = a.result()
     ry, rx = np.nonzero(grid)
     ele = ndimage.map_coordinates(big, [(ry + .5) / PX * 128 - .5, (rx + .5) / PX * 128 - .5], order=1, mode='nearest')
-    if len(ry): np.savez_compressed(f'{WORK}/r/{key}.npz', road=np.packbits(grid), ele=np.round((ele + 500) * 10).astype(np.uint16))
+    if dark.any() and not dark[grid].all():
+        # model terenu pokazuje nad tunelem górę, więc tunel dostaje wysokość najbliższej odkrytej drogi, zwykle swojego wylotu
+        height = np.zeros(grid.shape, np.float32); height[ry, rx] = ele
+        j, i = ndimage.distance_transform_edt(~(grid & ~dark), return_distances=False, return_indices=True)
+        ele = np.where(dark[ry, rx], np.minimum(ele, height[j[ry, rx], i[ry, rx]]), ele)
+    if len(ry): np.savez_compressed(f'{WORK}/r/{key}.npz', road=np.packbits(grid), dark=np.packbits(dark), ele=np.round((ele + 500) * 10).astype(np.uint16))
     json.dump(saddles, open(sad + '.tmp', 'w')); os.replace(sad + '.tmp', sad)
     return saddles
 
@@ -152,22 +195,27 @@ def tops(args):
     key, saddles = args; X, Y = map(int, key.split('_')); path = f'{WORK}/t/{key}.json'
     if os.path.exists(path): return json.load(open(path))
     if not os.path.exists(f'{WORK}/r/{key}.npz'): return []
-    full = np.full((3 * SIZE,) * 2, -9999, np.float32)
+    full, dark = np.full((3 * SIZE,) * 2, -9999, np.float32), np.zeros((3 * SIZE,) * 2, bool)
     for j in range(3):
         for i in range(3):
             f = f'{WORK}/r/{X + i - 1}_{Y + j - 1}.npz'
             if not os.path.exists(f): continue
-            d = np.load(f); m = np.unpackbits(d['road'])[:SIZE * SIZE].reshape(SIZE, SIZE).astype(bool)
-            full[j * SIZE:(j + 1) * SIZE, i * SIZE:(i + 1) * SIZE][m] = d['ele'].astype(np.float32) / 10 - 500
-    cut = (CHUNK - PAD) * PX; grid = full[cut:-cut, cut:-cut].copy(); del full
+            d = np.load(f); m, at = np.unpackbits(d['road']).reshape(SIZE, SIZE).astype(bool), (slice(j * SIZE, (j + 1) * SIZE), slice(i * SIZE, (i + 1) * SIZE))
+            dark[at] = np.unpackbits(d['dark']).reshape(SIZE, SIZE); full[at][m] = d['ele'].astype(np.float32) / 10 - 500
+    cut = (CHUNK - PAD) * PX; grid, dark = full[cut:-cut, cut:-cut].copy(), dark[cut:-cut, cut:-cut]; del full
     x0, y0 = X * CHUNK - PAD, Y * CHUNK - PAD; road = grid > -9000
+    # odcięte kawałki dróg bez żadnego podjazdu tylko zasłaniałyby prawdziwe punkty
+    lab, n = ndimage.label(road, np.ones((3, 3))); ids = np.arange(1, n + 1)
+    flat = np.concatenate([[True], ndimage.maximum(grid, lab, ids) - ndimage.minimum(grid, lab, ids) < MIN_CLIMB]) if n else np.ones(1, bool)
+    grid[flat[lab]] = -9999; road = grid > -9000
+    if not road.any(): return []
     ry, rx = np.nonzero(road); ele = grid[ry, rx]
     cell = meters((Y + .5) * CHUNK) / PX
     r = round(PEAK_R / cell); yy, xx = np.ogrid[-r:r + 1, -r:r + 1]; disk = yy ** 2 + xx ** 2 <= r * r
     # szybkie maksimum po kwadracie, potem dokładnie po kole
     sq = ndimage.maximum_filter(grid, size=2 * round(r * .7) + 1)
     lo, hi = PAD * PX, (PAD + CHUNK) * PX
-    cand = np.nonzero((ele >= sq[ry, rx]) & (ry >= lo) & (ry < hi) & (rx >= lo) & (rx < hi))[0]
+    cand = np.nonzero((ele >= sq[ry, rx]) & (ry >= lo) & (ry < hi) & (rx >= lo) & (rx < hi) & ~dark[ry, rx])[0]
     idx = np.full(road.shape, -1, np.int32); idx[ry, rx] = np.arange(len(ry))
     good, w = [], round(5000 / cell)
     for c in cand:
@@ -178,12 +226,12 @@ def tops(args):
     # przełęcze liczą się zawsze, nawet gdy obok jest wyższa droga
     for sx, sy, name, h, exact in saddles:
         a, b = int((sy - y0) * PX), int((sx - x0) * PX); s = round((130 if exact else 450) / cell)
-        qy, qx = np.nonzero(road[a - s:a + s + 1, b - s:b + s + 1])
+        qy, qx = np.nonzero((road & ~dark)[a - s:a + s + 1, b - s:b + s + 1])
         if not len(qy): continue
         cells = idx[a - s + qy, b - s + qx]; far = np.hypot(qy - s, qx - s) * cell
         # GeoNames podaje położenie z dokładnością do kilkuset metrów, więc dopasowujemy też wysokość
         k = far.argmin() if exact or h is None else (far + 5 * np.abs(ele[cells] - h)).argmin()
-        if not exact and h is not None and abs(ele[cells[k]] - h) > 40: continue
+        if not exact and h is not None and abs(ele[cells[k]] - h) > 60: continue
         good.append((cells[k], (name, h if exact else None)))
     out = []
     if good:
@@ -213,21 +261,24 @@ def geonames():
         word, country = a
         u = 'https://geocoding-api.open-meteo.com/v1/search?' + urllib.parse.urlencode({'name': word, 'count': 100, 'language': 'pl', 'format': 'json', 'countryCode': country})
         return a, json.loads(get(u)).get('results', [])
-    base = [('Przełęcz', 'PL'), ('Sedlo', 'SK'), ('Sedlo', 'CZ')]
-    found, todo = {}, base + [(w + ' ' + l, c) for w, c in base for l in 'ABCDEFGHIJKLMNOPRSTUWZŁŚŻČŠŽ']
-    with ThreadPoolExecutor(8) as net:
+    base = [(w, c) for c, words in PASS_WORDS.items() for w in words.split(',')]; depth = {}
+    found, todo = {}, base + [(n.replace('_', ' '), c) for n in ALPS for c in ('CH', 'AT', 'IT', 'DE')]
+    with ThreadPoolExecutor(4) as net:
         while todo:
             nxt = []
             for (word, c), res in net.map(ask, todo):
                 for q in res:
                     if q.get('feature_code') == 'PASS': found[q['id']] = [q['longitude'], q['latitude'], q['name'], q.get('elevation')]
-                if len(res) == 100 and len(word.split()) == 2 and len(word.split()[1]) == 1: nxt += [(word + l, c) for l in 'aeiouyrlnłó']
+                n = depth.get((word, c), 0)
+                if len(res) == 100 and n < 2:
+                    more = [(word + (' ' if n == 0 and not word.endswith("'") else '') + l, c) for l in ('abcdefghijklmnopqrstuvwyzłśżčšž' if n == 0 else 'aeiouyrlnhłó')]
+                    depth.update((q, n + 1) for q in more); nxt += more
             todo = nxt
     return list(found.values())
 
 def labels(x, y):
     """Nazwane szczyty, schroniska i miejscowości z kafelka z14."""
-    out, t = [], decode(vec(14, x, y), 'mountain_peak', 'place', 'poi')
+    out, t = [], decode(pick(vec(14, x, y), 'mountain_peak', 'place', 'poi'))
     for layer in ('mountain_peak', 'place', 'poi'):
         L = t.get(layer)
         for f in L['features'] if L else []:
@@ -260,7 +311,7 @@ def named(args):
         name = best[2] if best else next((q[2] for q in (first(('alpine_hut', 'viewpoint'), 300), first(('peak',), 700), first(('place',), 1800)) if q), '')
         try: h = float(best[3]) if best and best[3] else ele
         except ValueError: h = ele
-        out.append([x, y, round(h if abs(h - ele) < 40 else ele), round(climb), kind, name.split(' / ')[0].split(' (')[0]])
+        out.append([x, y, round(h if abs(h - ele) < 40 else ele), round(climb), kind, short(name)])
     return out
 
 def write(points):
@@ -281,7 +332,7 @@ def write(points):
     return n, size
 
 def main():
-    for d in 'rstn': os.makedirs(f'{WORK}/{d}', exist_ok=True)
+    for d in 'vdrstn': os.makedirs(f'{WORK}/{d}', exist_ok=True)
     t = time.time(); log = lambda *a: print(f'[{time.time() - t:5.0f} s]', *a, flush=True)
     def run(f, jobs, workers, what):
         out, step = [], max(1, len(jobs) // 20)
@@ -312,7 +363,7 @@ def main():
     found.sort(key=lambda p: (not p[5], -p[3])); keep, cells = {}, {}
     for p in found:
         k = meters(p[1]); u, v = int(p[0]), int(p[1]); n = math.ceil(SPACING / k)
-        if all(math.hypot(p[0] - q[0], p[1] - q[1]) * k >= (PASS_SPACING if p[5] and q[5] else SPACING) for i in range(-n, n + 1) for j in range(-n, n + 1) for q in cells.get((u + i, v + j), ())):
+        if all(math.hypot(p[0] - q[0], p[1] - q[1]) * k >= (PASS_SPACING if q[5] and (p[5] or p[2] > q[2] + 40) else SPACING) for i in range(-n, n + 1) for j in range(-n, n + 1) for q in cells.get((u + i, v + j), ())):
             keep.setdefault(f'{u // CHUNK}_{v // CHUNK}', []).append(p); cells.setdefault((u, v), []).append(p)
     log('po odsianiu:', sum(map(len, keep.values())))
     points = run(named, list(keep.items()), 3 * os.cpu_count(), 'nazwy')
