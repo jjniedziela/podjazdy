@@ -224,15 +224,17 @@ def tops(args):
         win = grid[max(0, a - w):a + w, max(0, b - w):b + w]
         if ele[c] - win[win > -9000].min() >= MIN_CLIMB: good.append((c, None))
     # przełęcze liczą się zawsze, nawet gdy obok jest wyższa droga
-    for sx, sy, name, h, exact in saddles:
-        a, b = int((sy - y0) * PX), int((sx - x0) * PX); s = round((130 if exact else 450) / cell)
+    known = []
+    for sx, sy, name, h, exact in sorted(saddles, key=lambda q: not q[4]):       # GeoNames uzupełnia tylko to, czego nie dało OSM
+        if not exact and any(math.hypot(sx - q[0], sy - q[1]) * cell * PX < 600 for q in known): continue
+        a, b = int((sy - y0) * PX), int((sx - x0) * PX); s = round((130 if exact else 650) / cell)
         qy, qx = np.nonzero((road & ~dark)[a - s:a + s + 1, b - s:b + s + 1])
         if not len(qy): continue
         cells = idx[a - s + qy, b - s + qx]; far = np.hypot(qy - s, qx - s) * cell
         # GeoNames podaje położenie z dokładnością do kilkuset metrów, więc dopasowujemy też wysokość
         k = far.argmin() if exact or h is None else (far + 5 * np.abs(ele[cells] - h)).argmin()
         if not exact and h is not None and abs(ele[cells[k]] - h) > 60: continue
-        good.append((cells[k], (name, h if exact else None)))
+        good.append((cells[k], (name, h if exact else None))); known.append((sx, sy))
     out = []
     if good:
         # graf komórek drogi: sąsiedzi w 8 kierunkach
@@ -347,15 +349,12 @@ def main():
     saddles = run(roads, list(blocks.items()), 3 * os.cpu_count(), 'drogi')
     near, extra = {}, [[tx(lon, Z), ty(lat, Z), n, h, False] for lon, lat, n, h in cached('geonames', geonames)]
     for q in extra: near.setdefault((int(q[0]), int(q[1])), []).append(q)
-    drop = set()
     for i, q in enumerate(saddles):
         k = meters(q[1]); saddles[i] = [*q, True]
         for e in (e for a in (-1, 0, 1) for b in (-1, 0, 1) for e in near.get((int(q[0]) + a, int(q[1]) + b), ())):
-            far = math.hypot(q[0] - e[0], q[1] - e[1]) * k
-            if far < 600: drop.add(id(e))
             # przy podwójnej nazwie w OSM („Furcowa/Ochotnicka”) lepsza jest ta z GeoNames
-            if far < 300 and '/' in q[2].replace(' / ', ''): saddles[i][2] = e[2]
-    extra = [e for e in extra if id(e) not in drop]; log('przełęcze z OSM:', len(saddles), 'i z GeoNames:', len(extra))
+            if math.hypot(q[0] - e[0], q[1] - e[1]) * k < 300 and '/' in q[2].replace(' / ', ''): saddles[i][2] = e[2]
+    log('przełęcze z OSM:', len(saddles), 'i z GeoNames:', len(extra))
     per = {}
     for q in saddles + extra: per.setdefault(f'{int(q[0]) // CHUNK}_{int(q[1]) // CHUNK}', []).append(q)
     found = run(tops, [(k, per.get(k, [])) for k in blocks], os.cpu_count(), 'podjazdy'); log('kandydaci:', len(found))
