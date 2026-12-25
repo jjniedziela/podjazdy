@@ -110,6 +110,13 @@ h2{margin:14px 0 4px;font-size:17px;font-weight:700}
 .pin{width:32px;height:32px;font-size:15px;cursor:grab;filter:drop-shadow(0 2px 4px #0007);outline:2.5px solid var(--card);outline-offset:-1px}
 .pin.a{box-shadow:inset 0 0 0 4px var(--ink)}
 .dot{width:18px;height:18px;border-radius:50%;background:#fff;border:5px solid #111418;box-shadow:0 0 0 2px #fff,0 2px 6px #0008;pointer-events:none}
+.maplibregl-popup{z-index:3;max-width:min(280px,80vw)!important}
+.maplibregl-popup-content{background:var(--card);color:var(--ink);border-radius:18px;padding:12px;box-shadow:var(--shadow);font:16px/1.35 system-ui,sans-serif}
+.maplibregl-popup-anchor-bottom .maplibregl-popup-tip{border-top-color:var(--card)}
+.spot strong{display:block;font-size:17px;line-height:1.2;padding:0 4px}
+.spot small{display:block;margin:2px 0 10px;padding:0 4px;font-size:14px;color:var(--soft)}
+.spot div{display:flex;gap:8px}
+.spot button{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 14px;border-radius:13px;background:var(--fill);font-weight:600;white-space:nowrap}
 .maplibregl-ctrl-bottom-left,.maplibregl-ctrl-bottom-right{bottom:var(--sheet);transition:bottom .32s cubic-bezier(.2,.8,.2,1)}
 .maplibregl-ctrl-group:not(:empty){border-radius:14px;box-shadow:var(--shadow);background:var(--card);overflow:hidden}
 .maplibregl-ctrl-group button{width:44px;height:44px}
@@ -265,6 +272,7 @@ map.on('style.load', () => {
   const layout = {'line-cap': 'round', 'line-join': 'round'};
   map.addLayer({id: 'route-case', type: 'line', source: 'route', layout, paint: {'line-color': dark.matches ? '#fff' : '#111418', 'line-width': 9}});
   map.addLayer({id: 'route', type: 'line', source: 'route', layout, paint: {'line-color': ['get', 'c'], 'line-width': 6}});
+  addSpots();
   drawRoute();
 });
 dark.onchange = () => map.setStyle(styleUrl(), {diff: false});
@@ -286,6 +294,7 @@ function unpin(i) {
   name(i, '');
 }
 map.on('click', ev => {
+  if (openSpot(ev.point)) return;
   const i = pins.indexOf(null);
   if (i < 0) return;
   pin(i, ev.lngLat);
@@ -301,6 +310,73 @@ function inView(pts) {
   return pts.every(pt => { const {x, y} = map.project(pt.slice(0, 2)); return x > p.left - 20 && x < w - p.right + 20 && y > p.top - 20 && y < h - p.bottom + 20; });
 }
 
+/* ---------- wysokie punkty dostępne drogą (punkty.json z tools/punkty.py) ---------- */
+const KINDS = {przelecz: ['Przełęcz', 'M4 8c5 0 5 9 8 9s3-9 8-9'], szczyt: ['Szczyt', 'M4 18l8-12 8 12z'], koniec: ['Koniec drogi', 'M12 19V7M6 7h12'], droga: ['Najwyższy punkt drogi', 'M5 15l7-7 7 7']};
+const spots = fetch('punkty.json').then(r => r.json()).then(list => ({type: 'FeatureCollection', features: list.map(([lon, lat, h, climb, kind, name]) =>
+  ({type: 'Feature', properties: {h, climb, kind, name}, geometry: {type: 'Point', coordinates: [lon, lat]}}))})).catch(() => null);
+function spotIcon(path) {
+  const c = document.createElement('canvas'), g = c.getContext('2d'), k = 3;
+  c.width = c.height = 28 * k;
+  g.scale(k, k);
+  g.beginPath(); g.arc(14, 14, 12.5, 0, 7); g.fillStyle = '#0b6e69'; g.fill();
+  g.lineWidth = 2.5; g.strokeStyle = '#fff'; g.stroke();
+  g.translate(14 - 12 * .62, 14 - 12 * .62); g.scale(.62, .62);
+  g.lineWidth = 3.2; g.lineCap = g.lineJoin = 'round'; g.stroke(new Path2D(path));
+  return g.getImageData(0, 0, c.width, c.height);
+}
+async function addSpots() {
+  const data = await spots;
+  if (!data || map.getSource('spots')) return;
+  for (const k in KINDS) if (!map.hasImage(k)) map.addImage(k, spotIcon(KINDS[k][1]), {pixelRatio: 3});
+  map.addSource('spots', {type: 'geojson', data});
+  map.addLayer({id: 'spots', type: 'symbol', source: 'spots',
+    // Im dalej od ziemi, tym tylko większe podjazdy; przełęcze widać trochę wcześniej
+    filter: ['>=', ['+', ['get', 'climb'], ['case', ['==', ['get', 'kind'], 'przelecz'], 150, 0]], ['step', ['zoom'], 600, 7, 500, 8, 400, 9, 300, 10, 200, 11, 0]],
+    layout: {
+      'icon-image': ['get', 'kind'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 6, .65, 11, 1], 'icon-padding': 3,
+      'symbol-sort-key': ['-', ['case', ['==', ['get', 'kind'], 'przelecz'], -300, 0], ['get', 'climb']],
+      'text-field': ['step', ['zoom'], '', 9, ['concat', ['get', 'name'], '\n', ['to-string', ['get', 'h']], ' m']],
+      'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-optional': true, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 1.3, 'text-justify': 'auto', 'text-max-width': 9
+    },
+    paint: {'text-color': dark.matches ? '#c9f2ee' : '#07504c', 'text-halo-color': dark.matches ? '#171b26' : '#fff', 'text-halo-width': 1.6}
+  }, 'route-case');
+  dimSpots();
+}
+// Przy pokazanym podjeździe punkty schodzą na drugi plan
+function dimSpots() {
+  if (!map.getLayer('spots')) return;
+  map.setPaintProperty('spots', 'text-opacity', climb ? 0 : 1);
+  map.setPaintProperty('spots', 'icon-opacity', climb ? .5 : 1);
+}
+let bubble = null;
+function openSpot({x, y}) {
+  const wasOpen = bubble?.isOpen();       // dotknięcie obok dymka tylko go zamyka
+  bubble?.remove();
+  if (!map.getLayer('spots')) return false;
+  const near = map.queryRenderedFeatures([[x - 12, y - 12], [x + 12, y + 12]], {layers: ['spots']});
+  if (!near.length) return wasOpen;
+  const off = f => { const p = map.project(f.geometry.coordinates); return Math.hypot(p.x - x, p.y - y); };
+  const f = near.sort((a, b) => off(a) - off(b))[0], {h, kind, name} = f.properties, at = f.geometry.coordinates, title = name || KINDS[kind][0];
+  const box = Object.assign(document.createElement('div'), {className: 'spot'});
+  box.innerHTML = '<strong></strong><small></small><div><button><span class="pt a">A</span>Start</button><button><span class="pt">B</span>Koniec</button></div>';
+  box.children[0].textContent = title;
+  box.children[1].textContent = (name ? KINDS[kind][0] + ' · ' : '') + num(h) + ' m n.p.m.';
+  box.querySelectorAll('button').forEach((b, i) => b.onclick = () => {
+    bubble.remove();
+    pin(i, at, title);
+    if (!pins[1 - i]) map.easeTo({center: at, zoom: Math.max(map.getZoom(), 12)});
+    update();
+  });
+  bubble = new maplibregl.Popup({closeButton: false, closeOnClick: false, anchor: 'bottom', offset: 16, maxWidth: 'none', focusAfterOpen: false}).setLngLat(at).setDOMContent(box).addTo(map);
+  // Dymek ma się zmieścić na wolnej części mapy, więc w razie potrzeby przesuwamy mapę
+  const q = bubble.getElement().getBoundingClientRect(), edge = free();
+  const top = wide.matches ? 12 : Math.max(edge.top - 18, $('msg').getBoundingClientRect().bottom + 10), left = wide.matches ? edge.left - 24 : 10;
+  const dx = q.left < left ? q.left - left : Math.max(0, q.right - innerWidth + 10), dy = q.top < top ? q.top - top : Math.max(0, q.bottom + 20 - innerHeight + edge.bottom - 28);
+  if (dx || dy) map.panBy([dx, dy], {duration: 250});
+  return true;
+}
+map.on('mousemove', ev => { map.getCanvas().style.cursor = map.getLayer('spots') && map.queryRenderedFeatures(ev.point, {layers: ['spots']}).length ? 'pointer' : ''; });
+
 /* ---------- przepływ ---------- */
 // cls: '' = podpowiedź, 'busy' = pasek postępu, 'err' = błąd
 function say(t, cls = '') {
@@ -312,6 +388,7 @@ function drawRoute() {
   const features = climb ? split(climb, segLen).map(s => ({type: 'Feature', properties: {c: color(s.g)},
     geometry: {type: 'LineString', coordinates: climb.pts.slice(s.a, s.b + 1).map(p => p.slice(0, 2))}})) : [];
   map.getSource('route')?.setData({type: 'FeatureCollection', features});     // przed wczytaniem stylu zrobi to style.load
+  dimSpots();
 }
 function showClimb(c) {
   climb = c;
