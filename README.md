@@ -1,6 +1,6 @@
 # Podjazdy
 
-Zaznacz na mapie początek i koniec podjazdu, a zobaczysz jego profil i nachylenia.
+Zaznacz na mapie początek i koniec, dodaj punkty po drodze, a zobaczysz profil trasy, listę podjazdów i ich nachylenia.
 
 Aplikacja to statyczna strona bez budowania i bez kluczy API:
 
