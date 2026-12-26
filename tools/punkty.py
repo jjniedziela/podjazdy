@@ -34,7 +34,7 @@ ROADS = {'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'track
 # Najmniejsze przewyższenie pokazywane na danym przybliżeniu; ta sama skala jest w filtrze warstwy w index.html
 LEVELS = {4: 1200, 5: 900, 6: 600, 7: 500, 8: 400, 9: 0}
 PASS_BONUS = 150
-HARD = 90                       # od jakiej części podjazdu [%] po twardej drodze punkt liczy się jako asfaltowy
+HARD, GAP = .5, 10              # punkt jest asfaltowy, gdy twardą drogą da się pokonać tę część najlepszego podjazdu; metr innej drogi liczy się za tyle metrów
 # Początki nazw przełęczy w GeoNames i przełęcze alpejskie, których nazwa zaczyna się od nazwy własnej (API szuka tylko po początku)
 PASS_WORDS = {'PL': 'Przełęcz', 'SK': 'Sedlo', 'CZ': 'Sedlo', 'SI': 'Prelaz,Sedlo', 'HR': 'Prijevoj,Prelaz', 'BA': 'Prijevoj,Prevoj,Prelaz', 'RS': 'Prevoj,Prelaz', 'ME': 'Prevoj,Prelaz',
               'RO': 'Pasul', 'BG': 'Prohod,Prokhod', 'AL': 'Qafa', 'IT': 'Passo,Colle,Valico,Sella,Forcella', 'FR': "Col de,Col du,Col des,Col d',Col de la,Port de", 'ES': 'Puerto de,Puerto del,Collado de,Coll de,Alto de',
@@ -208,7 +208,7 @@ def roads(args):
     return saddles
 
 def tops(args):
-    """Najwyższe punkty dróg w bloku kafelków, z wysokością najlepszego podjazdu i jego twardą częścią [%]."""
+    """Najwyższe punkty dróg w bloku kafelków, z przewyższeniem najlepszego podjazdu i informacją, czy da się wjechać twardą drogą."""
     key, saddles = args; X, Y = map(int, key.split('_')); path = f'{WORK}/t/{key}.json'
     if os.path.exists(path): return json.load(open(path))
     if not os.path.exists(f'{WORK}/r/{key}.npz'): return []
@@ -259,20 +259,19 @@ def tops(args):
         for dy, dx in ((0, 1), (1, 0), (1, 1), (1, -1)):
             a = idx[:road.shape[0] - dy, max(0, -dx):road.shape[1] - max(0, dx)]; b = idx[dy:, max(0, dx):road.shape[1] + min(0, dx)]
             m = (a >= 0) & (b >= 0); I.append(a[m]); J.append(b[m]); W.append(np.full(m.sum(), cell * math.hypot(dx, dy) * 1.02))
-        G = coo_matrix((np.concatenate(W), (np.concatenate(I), np.concatenate(J))), shape=(len(ry),) * 2).tocsr()
+        I, J, W = map(np.concatenate, (I, J, W)); firm = solid[ry, rx]
+        G, H = (coo_matrix((w, (I, J)), shape=(len(ry),) * 2).tocsr() for w in (W, np.where(firm[I] & firm[J], W, GAP * W)))
     q = math.ceil(130 / cell) + 1
     for c, saddle in good:
-        d, back = dijkstra(G, directed=False, indices=c, limit=MAX_DIST, return_predecessors=True)
-        ok = np.isfinite(d) & (d > 0)
-        drop = np.where(ok & (ele[c] - ele >= MIN_GRADE * d), ele[c] - ele, 0)
-        k = drop.argmax()
-        if drop[k] < MIN_CLIMB: continue
-        way = [k]
-        while way[-1] != c: way.append(back[way[-1]])
+        def best(graph):
+            d = dijkstra(graph, directed=False, indices=c, limit=MAX_DIST); ok = np.isfinite(d) & (d > 0)
+            return d, ok, np.where(ok & (ele[c] - ele >= MIN_GRADE * d), ele[c] - ele, 0).max()
+        d, ok, drop = best(G)
+        if drop < MIN_CLIMB: continue
         # koniec drogi: w pierścieniu 80-130 m od punktu droga odchodzi tylko w jedną stronę
         ring = np.nonzero(ok & (d > 80) & (d < 130))[0]; lab = np.zeros((2 * q + 1,) * 2, bool)
         lab[ry[ring] - ry[c] + q, rx[ring] - rx[c] + q] = True
-        out.append([x0 + (rx[c] + .5) / PX, y0 + (ry[c] + .5) / PX, float(ele[c]), float(drop[k]), int(ndimage.label(lab, np.ones((3, 3)))[1]), saddle, round(100 * solid[ry[way], rx[way]].mean())])
+        out.append([x0 + (rx[c] + .5) / PX, y0 + (ry[c] + .5) / PX, float(ele[c]), float(drop), int(ndimage.label(lab, np.ones((3, 3)))[1]), saddle, int(best(H)[2] >= max(MIN_CLIMB, HARD * drop))])
     json.dump(out, open(path + '.tmp', 'w')); os.replace(path + '.tmp', path)
     return out
 
@@ -332,7 +331,7 @@ def named(args):
         name = best[2] if best else next((q[2] for q in (first(('alpine_hut', 'viewpoint'), 300), first(('peak',), 700), first(('place',), 1800)) if q), '')
         try: h = float(best[3]) if best and best[3] else ele
         except ValueError: h = ele
-        out.append([x, y, round(h if abs(h - ele) < 40 else ele), round(climb), kind, *both(name), int(arms <= 1), int(solid >= HARD)])
+        out.append([x, y, round(h if abs(h - ele) < 40 else ele), round(climb), kind, *both(name), int(arms <= 1), solid])
     return out
 
 def write(points):
@@ -369,10 +368,11 @@ def main():
     near, extra = {}, [[tx(lon, Z), ty(lat, Z), n, h, False] for lon, lat, n, h in cached('geonames', geonames)]
     for q in extra: near.setdefault((int(q[0]), int(q[1])), []).append(q)
     for i, q in enumerate(saddles):
-        k = meters(q[1]); saddles[i] = [*q, True]
+        k = meters(q[1]); saddles[i] = [*q, True]; pl, *en = q[2].split('\t')
         for e in (e for a in (-1, 0, 1) for b in (-1, 0, 1) for e in near.get((int(q[0]) + a, int(q[1]) + b), ())):
             # przy podwójnej nazwie w OSM („Furcowa/Ochotnicka”) lepsza jest ta z GeoNames
-            if math.hypot(q[0] - e[0], q[1] - e[1]) * k < 300 and '/' in q[2].split('\t')[0].replace(' / ', ''): saddles[i][2] = e[2]
+            if math.hypot(q[0] - e[0], q[1] - e[1]) * k < 300 and '/' in pl.replace(' / ', ''): saddles[i][2] = '\t'.join([e[2].split('\t')[0], *en])
+            if e[2] == pl: e[2] = q[2]          # angielska nazwa, której GeoNames nie podaje
     log('przełęcze z OSM:', len(saddles), 'i z GeoNames:', len(extra))
     per = {}
     for q in saddles + extra: per.setdefault(f'{int(q[0]) // CHUNK}_{int(q[1]) // CHUNK}', []).append(q)
