@@ -1127,7 +1127,7 @@ const category = c => c.g < 3 ? '' : [[800, 'HC'], [640, 'kat. 1'], [320, 'kat. 
 function listClimbs() {
   const all = climbs(trip);
   $('rows').innerHTML = all.map(c =>
-    `<li><button><span class="g" style="background:${color(c.g)};color:${on(c.g)}">${pct(c.g)}</span><strong></strong>${icon('M9 5l7 7-7 7')}<small>${category(c) ? `<b>${category(c)}</b> · ` : ''}${num(c.len / 1000, 1)} km · +${num(c.dh)} m · od ${num(c.a * trip.step / 1000, 1)} km</small></button></li>`).join('')
+    `<li><button><span class="g" style="background:${color(c.g)};color:${on(c.g)}">${pct(c.g)}</span><strong></strong>${icon('M9 5l7 7-7 7')}<small>${[category(c) && `<b>${category(c)}</b>`, num(c.len / 1000, 1) + ' km', '+' + num(c.dh) + ' m', 'od ' + num(c.a * trip.step / 1000, 1) + ' km'].filter(Boolean).map(t => t.replaceAll(' ', '&nbsp;')).join(' · ')}</small></button></li>`).join('')
     || '<li class="none">Na tej trasie nie ma podjazdu, który ma co najmniej 50 m przewyższenia i średnio 3%.</li>';
   $('rows').querySelectorAll('button').forEach((b, i) => { b.onclick = () => openClimb(all[i]); });
   const name = () => $('rows').querySelectorAll('strong').forEach((el, i) => { el.textContent = topName(all[i].b) || 'Podjazd ' + (i + 1); });
