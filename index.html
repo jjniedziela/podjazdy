@@ -53,7 +53,7 @@ button{cursor:pointer;border:0;background:none;padding:0}
 #brief{display:none;grid-column:1/-1;grid-template-columns:auto 1fr auto 20px;gap:12px;align-items:center;width:100%;height:50px;padding:0 14px;text-align:left;font-weight:550}
 #brief>span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #brief small{font-size:14px;font-weight:400;color:var(--soft);white-space:nowrap}
-@media(max-width:699.98px){.lang-ctrl.off{display:none}.mini #stops,.mini .side{display:none}.mini #brief{display:grid}}
+@media(max-width:699.98px){#kinds.off,#search:has(#list:not([hidden]))+#kinds,.lang-ctrl.off{display:none}.mini #stops,.mini .side{display:none}.mini #brief{display:grid}}
 #swap:active:enabled{transform:rotate(180deg)}
 svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #list{grid-column:1/-1;margin:0;padding:6px;list-style:none;border-top:1px solid var(--line);max-height:min(46dvh,380px);overflow-y:auto}
@@ -124,6 +124,12 @@ dd small{font-size:15px;font-weight:650;letter-spacing:0;margin-left:2px}
 #ride>span{white-space:nowrap}
 #ride{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 0;font-weight:550}
 #ride .pick select{height:36px;font-size:14px;padding-left:12px}#ride .pick svg{top:10px}
+/* filtry zielonych punktów */
+#kinds{flex:none;display:flex;gap:8px;width:100%;padding:10px 12px 14px;margin-bottom:-14px;overflow-x:auto;scrollbar-width:none;pointer-events:none}
+#kinds::-webkit-scrollbar{display:none}
+#kinds button{flex:none;display:flex;align-items:center;gap:7px;height:36px;padding:0 13px 0 7px;border-radius:18px;background:var(--card);box-shadow:0 1px 5px #0000003d;font-size:14px;font-weight:600;pointer-events:auto}
+#kinds button[aria-pressed=true]{background:var(--ink);color:var(--card)}
+#kinds svg{flex:none;width:22px;height:22px;padding:4px;border-radius:50%;background:#0b6e69;color:#fff;stroke-width:3}
 /* zapisane trasy */
 #saved{width:calc(100% - 24px);margin:auto 0 calc(12px + env(safe-area-inset-bottom));border-radius:20px;overflow:hidden;display:flex;flex-direction:column}
 #saved>button{flex:none;display:grid;grid-template-columns:20px 1fr 20px;gap:12px;align-items:center;height:50px;padding:0 14px;text-align:left;font-weight:600}
@@ -186,6 +192,7 @@ h2{margin:14px 0 4px;font-size:17px;font-weight:700}
   #saved{width:auto;margin:0}
   .maplibregl-ctrl-bottom-left{left:410px}
   .back.lang{display:none}
+  #kinds{position:absolute;left:400px;top:0;width:calc(100vw - 416px);flex-wrap:wrap;padding:16px;margin:0}
 }
 @media(prefers-reduced-motion:reduce){*,::after{transition:none!important;animation:none!important}}
 </style>
@@ -202,6 +209,7 @@ h2{margin:14px 0 4px;font-size:17px;font-weight:700}
     <button id="brief" aria-label="Edytuj punkty trasy" data-en-label="Edit route points"><span class="pt a">A</span><span></span><small></small><svg class="i" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
     <ul id="list" role="listbox" aria-label="Podpowiedzi" data-en-label="Suggestions" hidden></ul>
   </div>
+  <div id="kinds" role="group" aria-label="Pokaż tylko wybrane punkty" data-en-label="Show only selected points"></div>
   <p id="msg" class="card" role="status"></p>
   <section id="saved" class="card" hidden>
     <button id="openSaved" aria-expanded="false" aria-controls="routes"><svg class="i" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></svg><span>Zapisane trasy</span><svg class="i" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -579,8 +587,8 @@ map.on('click', ev => {
 });
 // Wolna część mapy: poza wyszukiwarką i panelem
 function free() {
-  const s = $('search').getBoundingClientRect();
-  return wide.matches ? {top: 50, bottom: 50, left: s.right + 40, right: 70} : {top: s.bottom + 28, bottom: sheetHeight() + 28, left: 40, right: 60};
+  const s = $('search').getBoundingClientRect(), top = Math.max(s.bottom, $('kinds').getBoundingClientRect().bottom - 14);      // 14 = dolny margines na cień
+  return wide.matches ? {top: 50, bottom: 50, left: s.right + 40, right: 70} : {top: top + 28, bottom: sheetHeight() + 28, left: 40, right: 60};
 }
 function inView(pts) {
   const p = free(), w = innerWidth, h = innerHeight;
@@ -599,13 +607,36 @@ function spotIcon(path) {
   g.lineWidth = 3.2; g.lineCap = g.lineJoin = 'round'; g.stroke(new Path2D(path));
   return g.getImageData(0, 0, c.width, c.height);
 }
+// Filtry: bez wyboru widać wszystko, kilka wybranych rodzajów się dodaje, a asfalt zawęża wynik
+const FILTERS = {hard: [tx('Asfalt', 'Paved'), 'M8 3L4 21M16 3l4 18M12 4v3M12 11v3M12 18v3'], przelecz: [tx('Przełęcze', 'Passes')], koniec: [tx('Końce dróg', 'Road ends')], szczyt: [tx('Szczyty', 'Summits')], droga: [tx('Wzniesienia', 'High points')]};
+const picked = new Set();
+try { for (const k of localStorage.getItem('podjazdy-filtr')?.split(',') ?? []) if (k in FILTERS) picked.add(k); } catch {}
+function spotFilter() {
+  const kind = ['get', 'kind'], kinds = [...picked].filter(k => k !== 'hard');
+  // Im dalej od ziemi, tym tylko większe podjazdy; przełęcze widać trochę wcześniej
+  return ['all', ['>=', ['+', ['get', 'climb'], ['case', ['==', kind, 'przelecz'], 150, 0]], ['step', ['zoom'], 1200, 5, 900, 6, 600, 7, 500, 8, 400, 9, 300, 10, 200, 11, 0]],
+    ...(picked.has('hard') ? [['has', 'hard']] : []),
+    ...(kinds.length ? [['any', ['in', kind, ['literal', kinds]], ...(kinds.includes('koniec') ? [['has', 'end']] : [])]] : [])];   // droga może się kończyć też na szczycie albo przełęczy
+}
+for (const k in FILTERS) {
+  const b = Object.assign(document.createElement('button'), {innerHTML: icon(FILTERS[k][1] ?? KINDS[k][1])});
+  b.append(FILTERS[k][0]);
+  b.setAttribute('aria-pressed', picked.has(k));
+  b.onclick = () => {
+    if (!picked.delete(k)) picked.add(k);
+    b.setAttribute('aria-pressed', picked.has(k));
+    try { localStorage.setItem('podjazdy-filtr', [...picked].join()); } catch {}
+    bubble?.remove();
+    if (map.getLayer('spots')) map.setFilter('spots', spotFilter());
+  };
+  $('kinds').append(b);
+}
 function addSpots() {
   if (map.getSource('spots')) return;
   for (const k in KINDS) if (!map.hasImage(k)) map.addImage(k, spotIcon(KINDS[k][1]), {pixelRatio: 3});
   map.addSource('spots', {type: 'vector', tiles: [new URL('punkty/', location.href.split('#')[0]).href + '{z}/{x}/{y}.pbf'], minzoom: 4, maxzoom: 9});
   map.addLayer({id: 'spots', type: 'symbol', source: 'spots', 'source-layer': 'punkty',
-    // Im dalej od ziemi, tym tylko większe podjazdy; przełęcze widać trochę wcześniej
-    filter: ['>=', ['+', ['get', 'climb'], ['case', ['==', ['get', 'kind'], 'przelecz'], 150, 0]], ['step', ['zoom'], 1200, 5, 900, 6, 600, 7, 500, 8, 400, 9, 300, 10, 200, 11, 0]],
+    filter: spotFilter(),
     layout: {
       'icon-image': ['get', 'kind'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 6, .65, 11, 1], 'icon-padding': 3,
       'symbol-sort-key': ['-', ['case', ['==', ['get', 'kind'], 'przelecz'], -300, 0], ['get', 'climb']],
@@ -632,8 +663,8 @@ function openSpot({x, y}) {
   const near = map.queryRenderedFeatures([[x - 12, y - 12], [x + 12, y + 12]], {layers: ['spots']});
   if (!near.length) return wasOpen;
   const off = f => { const p = map.project(f.geometry.coordinates); return Math.hypot(p.x - x, p.y - y); };
-  const f = near.sort((a, b) => off(a) - off(b))[0], {h, kind} = f.properties, name = spotName(f);
-  openBubble(f.geometry.coordinates, name || KINDS[kind][0], (name ? KINDS[kind][0] + ' · ' : '') + num(h) + tx(' m n.p.m.', ' m above sea level'));
+  const f = near.sort((a, b) => off(a) - off(b))[0], {h, kind, end, hard} = f.properties, name = spotName(f);
+  openBubble(f.geometry.coordinates, name || KINDS[kind][0], [name && KINDS[kind][0], end && kind !== 'koniec' && KINDS.koniec[0].toLowerCase(), num(h) + tx(' m n.p.m.', ' m above sea level'), hard && tx('asfalt', 'paved')].filter(Boolean).join(' · '));
   return true;
 }
 function openBubble(at, title, note, auto = false) {
@@ -845,7 +876,9 @@ $('add').onclick = () => {
   s.input.focus();
 };
 // Na telefonie lista punktów zwija się do jednego wiersza, gdy panel z wynikiem jest otwarty
-function compact() { $('search').classList.toggle('mini', !!trip && !peek && stops.length > 2 && stops.every(s => s.pin)); }
+function compact() {
+  $('kinds').classList.toggle('off', !!climb && !peek);
+  $('search').classList.toggle('mini', !!trip && !peek && stops.length > 2 && stops.every(s => s.pin)); }
 $('brief').onclick = () => { setPeek(true); if (!inView(trip.pts)) fit(trip.pts); };
 
 /* ---------- wyszukiwanie miejsc ---------- */

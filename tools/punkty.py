@@ -34,6 +34,7 @@ ROADS = {'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'track
 # Najmniejsze przewyższenie pokazywane na danym przybliżeniu; ta sama skala jest w filtrze warstwy w index.html
 LEVELS = {4: 1200, 5: 900, 6: 600, 7: 500, 8: 400, 9: 0}
 PASS_BONUS = 150
+HARD = 90                       # od jakiej części podjazdu [%] po twardej drodze punkt liczy się jako asfaltowy
 # Początki nazw przełęczy w GeoNames i przełęcze alpejskie, których nazwa zaczyna się od nazwy własnej (API szuka tylko po początku)
 PASS_WORDS = {'PL': 'Przełęcz', 'SK': 'Sedlo', 'CZ': 'Sedlo', 'SI': 'Prelaz,Sedlo', 'HR': 'Prijevoj,Prelaz', 'BA': 'Prijevoj,Prevoj,Prelaz', 'RS': 'Prevoj,Prelaz', 'ME': 'Prevoj,Prelaz',
               'RO': 'Pasul', 'BG': 'Prohod,Prokhod', 'AL': 'Qafa', 'IT': 'Passo,Colle,Valico,Sella,Forcella', 'FR': "Col de,Col du,Col des,Col d',Col de la,Port de", 'ES': 'Puerto de,Puerto del,Collado de,Coll de,Alto de',
@@ -137,6 +138,18 @@ def usable(p):
     if c == 'trunk' and p.get('expressway'): return False
     return p.get('service') not in ('driveway', 'parking_aisle', 'drive-through')
 
+def hard(p):
+    """Twarda nawierzchnia: opisana w OSM, a przy drogach głównych bez opisu założona."""
+    return p.get('surface') == 'paved' or not p.get('surface') and p['class'] in ('trunk', 'primary', 'secondary', 'tertiary')
+def draw(images, features, k):
+    """Rysuje na obrazkach drogi odkryte, tunele i drogi twarde."""
+    dr = [ImageDraw.Draw(i) for i in images]
+    for f in features:
+        if usable(f['properties']):
+            on = [dr[f['properties'].get('brunnel') == 'tunnel']] + [dr[2]] * hard(f['properties'])
+            for l in lines(f['geometry']):
+                for d in on: d.line([(a * k, b * k) for a, b in l], fill=1)
+
 def find_tiles():
     """Kafelki z13 na lądzie Europy, w których okolicy różnica wysokości sięga MIN_CLIMB."""
     x0, x1, y0, y1 = int(tx(BBOX[0], 9)), int(tx(BBOX[2], 9)), int(ty(BBOX[3], 9)), int(ty(BBOX[1], 9)); nx, ny = (x1 - x0 + 1) * 16, (y1 - y0 + 1) * 16
@@ -163,7 +176,7 @@ def roads(args):
     key, tiles = args; X, Y = map(int, key.split('_')); sad = f'{WORK}/s/{key}.json'
     if os.path.exists(sad): return json.load(open(sad))
     x0, y0, saddles = X * CHUNK, Y * CHUNK, []
-    grid, dark = np.zeros((SIZE, SIZE), bool), np.zeros((SIZE, SIZE), bool)
+    grid, dark, solid = np.zeros((3, SIZE, SIZE), bool)
     layers = lambda c: stored(f'{WORK}/v/{c[0]}_{c[1]}.pbf', lambda: pick(vec(Z, *c), 'transportation', 'mountain_peak'))
     with ThreadPoolExecutor(6) as net:
         half = {(x >> 1, y >> 1) for x, y in tiles}
@@ -171,12 +184,9 @@ def roads(args):
         for (x, y), data in zip(tiles, net.map(layers, tiles)):
             tile = decode(data); L = tile.get('transportation')
             if L:
-                im = [Image.new('1', (PX, PX)) for _ in range(2)]; dr = [ImageDraw.Draw(i) for i in im]; k = PX / L['extent']
-                for f in L['features']:
-                    if usable(f['properties']):
-                        for l in lines(f['geometry']): dr[f['properties'].get('brunnel') == 'tunnel'].line([(a * k, b * k) for a, b in l], fill=1)
+                im = [Image.new('1', (PX, PX)) for _ in range(3)]; draw(im, L['features'], PX / L['extent'])
                 at = slice((y - y0) * PX, (y - y0 + 1) * PX), slice((x - x0) * PX, (x - x0 + 1) * PX)
-                grid[at] = np.asarray(im[0]) | np.asarray(im[1]); dark[at] = np.asarray(im[1]) & ~np.asarray(im[0])
+                grid[at] = np.asarray(im[0]) | np.asarray(im[1]); dark[at] = np.asarray(im[1]) & ~np.asarray(im[0]); solid[at] = np.asarray(im[2])
             L = tile.get('mountain_peak')
             for f in L['features'] if L else []:
                 p, g = f['properties'], f['geometry']
@@ -193,23 +203,23 @@ def roads(args):
         height = np.zeros(grid.shape, np.float32); height[ry, rx] = ele
         j, i = ndimage.distance_transform_edt(~(grid & ~dark), return_distances=False, return_indices=True)
         ele = np.where(dark[ry, rx], np.minimum(ele, height[j[ry, rx], i[ry, rx]]), ele)
-    if len(ry): np.savez_compressed(f'{WORK}/r/{key}.npz', road=np.packbits(grid), dark=np.packbits(dark), ele=np.round((ele + 500) * 10).astype(np.uint16))
+    if len(ry): np.savez_compressed(f'{WORK}/r/{key}.npz', road=np.packbits(grid), dark=np.packbits(dark), hard=np.packbits(solid), ele=np.round((ele + 500) * 10).astype(np.uint16))
     json.dump(saddles, open(sad + '.tmp', 'w')); os.replace(sad + '.tmp', sad)
     return saddles
 
 def tops(args):
-    """Najwyższe punkty dróg w bloku kafelków, z długością i wysokością najlepszego podjazdu."""
+    """Najwyższe punkty dróg w bloku kafelków, z wysokością najlepszego podjazdu i jego twardą częścią [%]."""
     key, saddles = args; X, Y = map(int, key.split('_')); path = f'{WORK}/t/{key}.json'
     if os.path.exists(path): return json.load(open(path))
     if not os.path.exists(f'{WORK}/r/{key}.npz'): return []
-    full, dark = np.full((3 * SIZE,) * 2, -9999, np.float32), np.zeros((3 * SIZE,) * 2, bool)
+    full, (dark, solid) = np.full((3 * SIZE,) * 2, -9999, np.float32), np.zeros((2, 3 * SIZE, 3 * SIZE), bool)
     for j in range(3):
         for i in range(3):
             f = f'{WORK}/r/{X + i - 1}_{Y + j - 1}.npz'
             if not os.path.exists(f): continue
             d = np.load(f); m, at = np.unpackbits(d['road']).reshape(SIZE, SIZE).astype(bool), (slice(j * SIZE, (j + 1) * SIZE), slice(i * SIZE, (i + 1) * SIZE))
-            dark[at] = np.unpackbits(d['dark']).reshape(SIZE, SIZE); full[at][m] = d['ele'].astype(np.float32) / 10 - 500
-    cut = (CHUNK - PAD) * PX; grid, dark = full[cut:-cut, cut:-cut].copy(), dark[cut:-cut, cut:-cut]; del full
+            dark[at], solid[at] = (np.unpackbits(d[k]).reshape(SIZE, SIZE) for k in ('dark', 'hard')); full[at][m] = d['ele'].astype(np.float32) / 10 - 500
+    cut = (CHUNK - PAD) * PX; grid, dark, solid = full[cut:-cut, cut:-cut].copy(), dark[cut:-cut, cut:-cut], solid[cut:-cut, cut:-cut]; del full
     x0, y0 = X * CHUNK - PAD, Y * CHUNK - PAD; road = grid > -9000
     # odcięte kawałki dróg bez żadnego podjazdu tylko zasłaniałyby prawdziwe punkty
     lab, n = ndimage.label(road, np.ones((3, 3))); ids = np.arange(1, n + 1)
@@ -252,15 +262,17 @@ def tops(args):
         G = coo_matrix((np.concatenate(W), (np.concatenate(I), np.concatenate(J))), shape=(len(ry),) * 2).tocsr()
     q = math.ceil(130 / cell) + 1
     for c, saddle in good:
-        d = dijkstra(G, directed=False, indices=c, limit=MAX_DIST)
+        d, back = dijkstra(G, directed=False, indices=c, limit=MAX_DIST, return_predecessors=True)
         ok = np.isfinite(d) & (d > 0)
         drop = np.where(ok & (ele[c] - ele >= MIN_GRADE * d), ele[c] - ele, 0)
         k = drop.argmax()
         if drop[k] < MIN_CLIMB: continue
+        way = [k]
+        while way[-1] != c: way.append(back[way[-1]])
         # koniec drogi: w pierścieniu 80-130 m od punktu droga odchodzi tylko w jedną stronę
         ring = np.nonzero(ok & (d > 80) & (d < 130))[0]; lab = np.zeros((2 * q + 1,) * 2, bool)
         lab[ry[ring] - ry[c] + q, rx[ring] - rx[c] + q] = True
-        out.append([x0 + (rx[c] + .5) / PX, y0 + (ry[c] + .5) / PX, float(ele[c]), float(drop[k]), int(ndimage.label(lab, np.ones((3, 3)))[1]), saddle])
+        out.append([x0 + (rx[c] + .5) / PX, y0 + (ry[c] + .5) / PX, float(ele[c]), float(drop[k]), int(ndimage.label(lab, np.ones((3, 3)))[1]), saddle, round(100 * solid[ry[way], rx[way]].mean())])
     json.dump(out, open(path + '.tmp', 'w')); os.replace(path + '.tmp', path)
     return out
 
@@ -310,7 +322,7 @@ def named(args):
         with ThreadPoolExecutor(6) as net: known.update((f'{c[0]}_{c[1]}', r) for c, r in zip(todo, net.map(lambda c: labels(*c), todo)))
         json.dump(known, open(path + '.tmp', 'w'), ensure_ascii=False); os.replace(path + '.tmp', path)
     out = []
-    for x, y, ele, climb, arms, pas in points:
+    for x, y, ele, climb, arms, pas, solid in points:
         k = meters(y); u, v = int(x * 2), int(y * 2)
         around = sorted(((math.hypot(q[0] - x, q[1] - y) * k, *q[2:]) for i in (-1, 0, 1) for j in (-1, 0, 1) for q in known.get(f'{u + i}_{v + j}', ())), key=lambda q: q[0])
         first = lambda kinds, r: next((q for q in around if q[0] <= r and q[1] in kinds), None)
@@ -320,7 +332,7 @@ def named(args):
         name = best[2] if best else next((q[2] for q in (first(('alpine_hut', 'viewpoint'), 300), first(('peak',), 700), first(('place',), 1800)) if q), '')
         try: h = float(best[3]) if best and best[3] else ele
         except ValueError: h = ele
-        out.append([x, y, round(h if abs(h - ele) < 40 else ele), round(climb), kind, *both(name)])
+        out.append([x, y, round(h if abs(h - ele) < 40 else ele), round(climb), kind, *both(name), int(arms <= 1), int(solid >= HARD)])
     return out
 
 def write(points):
@@ -330,10 +342,10 @@ def write(points):
     n = size = 0
     for z, least in LEVELS.items():
         groups = {}
-        for x, y, h, climb, kind, name, en in points:
+        for x, y, h, climb, kind, name, en, end, solid in points:
             if climb + PASS_BONUS * (kind == 'przelecz') < least: continue
             u, v = x / 2 ** (Z - z), y / 2 ** (Z - z)
-            groups.setdefault((int(u), int(v)), []).append({'geometry': f'POINT({int(u % 1 * 8192)} {int(v % 1 * 8192)})', 'properties': {'h': h, 'climb': climb, 'kind': kind, 'name': name, **({'en': en} if en != name else {})}})
+            groups.setdefault((int(u), int(v)), []).append({'geometry': f'POINT({int(u % 1 * 8192)} {int(v % 1 * 8192)})', 'properties': {'h': h, 'climb': climb, 'kind': kind, 'name': name, **({'en': en} if en != name else {}), **({'end': 1} if end else {}), **({'hard': 1} if solid else {})}})
         for (u, v), feats in groups.items():
             os.makedirs(f'{OUT}/{z}/{u}', exist_ok=True)
             data = mapbox_vector_tile.encode([{'name': 'punkty', 'features': feats}], default_options={'extents': 8192, 'y_coord_down': True})

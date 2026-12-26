@@ -17,6 +17,8 @@ Aplikacja to statyczna strona bez budowania i bez kluczy API:
 
 Zielone punkty (kafelki wektorowe w `punkty/`) to najwyższe miejsca dostępne drogą: przełęcze, końce dróg i szczyty z podjazdem o przewyższeniu co najmniej 100 m. Obejmują Europę bez Rosji i Turcji, razem z Wyspami Kanaryjskimi, Maderą, Azorami, Islandią i Cyprem. Generuje je `tools/punkty.py` z danych OpenStreetMap (przez OpenFreeMap), Terrain Tiles, Natural Earth i GeoNames (przez Open-Meteo).
 
+Przyciski nad mapą zawężają te punkty do przełęczy, końców dróg, szczytów, wzniesień (najwyższych miejsc drogi, która biegnie dalej) i asfaltu. Bez wyboru widać wszystko. „Asfalt” znaczy, że co najmniej 90% podjazdu ma w OpenStreetMap twardą nawierzchnię; drogi od trzeciorzędnych w górę bez opisu są uznane za twarde. Dróg prywatnych, zamkniętych dla rowerów i nieutwardzonych nie ma na mapie wcale. Zamknięć sezonowych i zakazów tylko dla aut dane nie zawierają.
+
 Język (polski albo angielski) zmienia przycisk na mapie. Teksty są w `index.html`: w kodzie `tx('po polsku', 'in English')`, w HTML atrybuty `data-en`.
 
 Lokalnie: `python3 -m http.server` w katalogu repozytorium.
@@ -28,6 +30,6 @@ A map for cyclists: pick a start and an end, add stops, and see the route profil
 - Climb categories use Strava's thresholds: length in metres × average gradient in percent (Cat 4 from 8,000, Cat 3 from 16,000, Cat 2 from 32,000, Cat 1 from 64,000, HC from 80,000), counted from a 3% average.
 - Riding time assumes constant power (110, 160 or 220 W), 85 kg for rider and bike, descents up to 43 km/h and no breaks.
 - Surface comes from OpenStreetMap road tags. "No data" means nobody has tagged it.
-- Green points are the highest places reachable by road: passes, road ends and summits with a climb of at least 100 m, across Europe except Russia and Turkey.
+- Green points are the highest places reachable by road: passes, road ends and summits with a climb of at least 100 m, across Europe except Russia and Turkey. The buttons above the map narrow them down to passes, road ends, summits, high points (where the road carries on) or paved climbs (at least 90% of the climb is paved according to OpenStreetMap). Private roads, roads closed to bikes and unpaved roads are never shown; seasonal closures are not in the data.
 
 It is a static page with no build step and no API keys. Services and data sources are listed above. To run it locally: `python3 -m http.server`.
