@@ -148,6 +148,7 @@ h2{margin:14px 0 4px;font-size:17px;font-weight:700}
 #rows.climbs .g{grid-row:1/3;display:grid;place-items:center;height:38px;border-radius:11px;font:750 15px var(--num);text-align:center}
 #rows.climbs strong{font-size:16px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #rows.climbs small{grid-column:2;font-size:14px;color:var(--soft)}
+#rows.climbs small b{font:inherit;font-weight:700;color:var(--ink)}
 #rows.climbs svg{grid-area:1/3/3;color:var(--soft)}
 #rows .none{display:block;color:var(--soft)}
 #rows i{display:block;height:10px;border-radius:5px;min-width:10px}
@@ -421,8 +422,15 @@ function makeStop(at) {
   return s;
 }
 // Litery, numery i opisy zależą od miejsca na liście
+// Pętla: start i koniec w tym samym miejscu
+function isLoop() {
+  const a = stops[0]?.pin, b = stops.at(-1)?.pin;
+  return stops.length > 2 && !!a && !!b && dist(a.getLngLat().toArray(), b.getLngLat().toArray()) < 20;
+}
+let loop = false;             // zapamiętane, bo w chwili dragstart znacznik jest już przesunięty
 function label() {
   const last = stops.length - 1;
+  loop = isLoop();
   stops.forEach((s, i) => {
     const via = i > 0 && i < last, what = via ? 'Punkt po drodze' : i ? 'Koniec' : 'Start', text = via ? i : i ? 'B' : 'A';
     s.badge.textContent = text;
@@ -436,6 +444,7 @@ function label() {
     const el = s.pin.getElement();
     el.textContent = text;
     el.title = what;
+    el.style.visibility = loop && i === last ? 'hidden' : '';
     el.classList.toggle('a', !i);
     el.classList.toggle('via', via);
   });
@@ -443,7 +452,7 @@ function label() {
   $('swap').disabled = $('add').disabled = !ready;
   if (last >= MAX_STOPS - 1) $('add').disabled = true;
   if (ready && last > 0) {
-    $('brief').children[1].textContent = stops[0].name + ' → ' + stops[last].name;
+    $('brief').children[1].textContent = loop ? 'Pętla: ' + stops[0].name : stops[0].name + ' → ' + stops[last].name;
     $('brief').children[2].textContent = last - 1 + ' po drodze';
   }
 }
@@ -462,8 +471,9 @@ function pin(s, lngLat, text, auto = false) {
     const el = Object.assign(document.createElement('div'), {className: 'pt pin'});
     el.onclick = ev => { ev.stopPropagation(); openPin(s); };
     s.pin = new maplibregl.Marker({element: el, draggable: true}).setLngLat(lngLat).addTo(map);
-    s.pin.on('dragstart', () => bubble?.remove());
-    s.pin.on('dragend', () => { pin(s, s.pin.getLngLat()); update(); });
+    let twin = null;                                // na pętli koniec przesuwa się razem ze startem
+    s.pin.on('dragstart', () => { twin = loop && s === stops[0] ? stops.at(-1) : null; bubble?.remove(); });
+    s.pin.on('dragend', () => { pin(s, s.pin.getLngLat()); if (twin) pin(twin, s.pin.getLngLat(), s.name, s.auto); update(); });
   } else s.pin.setLngLat(lngLat);
   rename(s, text, auto);
 }
@@ -650,15 +660,16 @@ function say(t, cls = '', action) {
   $('search').classList.toggle('busy', cls === 'busy');
 }
 // Krótka informacja, która sama znika; undo = adres trasy, do której można wrócić
-let note = null, noteTimer = 0;
+let note = null, noteTimer = 0, lastGood = '';        // lastGood = adres ostatniej policzonej trasy
 function tell(text, undo) {
-  note = {text, action: undo && ['Cofnij', () => { note = null; load(undo); }]};
+  note = {text, at: makeHash(), action: undo && ['Cofnij', () => { note = null; load(undo); }]};
   clearTimeout(noteTimer);
   noteTimer = setTimeout(() => { note = null; if (!$('msg').matches('.busy,.err')) remind(); }, undo ? 8000 : 3000);
   remind();
 }
 function remind() {
   const first = stops[0].pin, last = stops.at(-1).pin;
+  if (note && note.at !== makeHash()) note = null;          // trasa już się zmieniła
   if (note) return say(note.text, '', note.action);
   say(!first && !last ? 'Wpisz start i koniec albo dotknij mapy' : !last ? 'Teraz wskaż koniec' : !first ? 'Teraz wskaż start' : stops.some(s => !s.pin) ? 'Wpisz punkt po drodze albo dotknij mapy' : '');
 }
@@ -712,10 +723,10 @@ async function route(from, to, signal, retries = 2) {
     ({status, text} = await get('https://brouter.de/brouter', {lonlats: q, profile: $('profile').value, alternativeidx: 0, format: 'geojson',
       ...($('profile').value === 'shortest' && {'profile:processUnusedTags': 1})}, signal, 20000));
   } catch {
-    throw new Error('Serwer tras nie odpowiada. Spróbuj za chwilę.');     // przerwane zapytania pomija update()
+    throw Object.assign(new Error('Serwer tras nie odpowiada.'), {again: true});     // przerwane zapytania pomija update()
   }
   if (/killed|watchdog/.test(text) || status >= 500 || status === 429) {   // serwer przeciążony
-    if (!retries) throw new Error('Serwer tras jest przeciążony. Spróbuj za chwilę.');
+    if (!retries) throw Object.assign(new Error('Serwer tras jest przeciążony.'), {again: true});
     await new Promise(ok => setTimeout(ok, 1500));
     signal.throwIfAborted();
     return route(from, to, signal, retries - 1);
@@ -788,6 +799,7 @@ async function update(fresh) {
     }
     // Trasa z podjazdami i zjazdami dostaje podsumowanie i listę podjazdów, a pojedynczy podjazd od razu szczegóły
     show({...s, line, e, up, down, cuts, runs, from: 0, mixed: s.total > 40000 || Math.min(up, down) > Math.max(30, .2 * Math.max(up, down))});
+    lastGood = makeHash();
     remind();
     // Na wąskim ekranie zwijamy podpis mapy do ikony „i”, żeby nie zasłaniał trasy
     const credit = document.querySelector('.maplibregl-ctrl-attrib.maplibregl-compact');
@@ -797,7 +809,8 @@ async function update(fresh) {
   } catch (err) {
     if (mine.signal.aborted) return;
     show(null);
-    say(err.message, 'err');
+    const here = makeHash(), good = lastGood;
+    say(err.message, 'err', err.again ? ['Ponów', () => update()] : good && good !== here ? ['Cofnij', () => load(good)] : undefined);
   }
 }
 $('profile').onchange = () => stops[0].pin && stops.at(-1).pin && update();
@@ -1072,10 +1085,10 @@ function setPeek(v) {
 
 /* ---------- wynik ---------- */
 function render() {
-  const {e, step, total} = climb, whole = overview();
+  const {e, step, total} = climb, whole = overview(), dh = e.at(-1) - e[0], cat = category({dh, g: dh / total * 100});
   const unit = (v, u) => `${v}<small>${u}</small>`;
   $('stats').innerHTML = [[unit(num(total / 1000, total < 1e4 ? 2 : 1), 'km'), 'długość'], ...(whole ? [[unit(num(trip.up), 'm'), 'w górę'], [unit(num(trip.down), 'm'), 'w dół']] :
-    [[unit(num((e.at(-1) - e[0]) / total * 100, 1), '%'), 'średnio'], [unit(num(ascent(e)), 'm'), 'w górę']])]
+    [[unit(num(dh / total * 100, 1), '%'), 'średnio'], [unit(num(ascent(e)), 'm'), 'w górę' + (cat && ` · <b>${cat}</b>`)]])]
     .map(([v, l]) => `<div><dt>${l}</dt><dd>${v}</dd></div>`).join('');
   $('max').innerHTML = [[100, '100 m'], [500, '500 m'], [1000, '1 km']].map(([len, l]) => {
     const s = total >= len * 1.5 && steepest(e, step, len);
@@ -1109,10 +1122,12 @@ function showTime() {
 try { $('pace').value = localStorage.getItem('podjazdy-tempo') ?? '160'; } catch {}
 if (!$('pace').value) $('pace').value = '160';
 $('pace').onchange = () => { try { localStorage.setItem('podjazdy-tempo', $('pace').value); } catch {} showTime(); };
+// Progi kategorii jak w Stravie: długość [m] × nachylenie [%], czyli 100 × przewyższenie, przy co najmniej 3%
+const category = c => c.g < 3 ? '' : [[800, 'HC'], [640, 'kat. 1'], [320, 'kat. 2'], [160, 'kat. 3'], [80, 'kat. 4']].find(([m]) => c.dh >= m)?.[1] ?? '';
 function listClimbs() {
   const all = climbs(trip);
   $('rows').innerHTML = all.map(c =>
-    `<li><button><span class="g" style="background:${color(c.g)};color:${on(c.g)}">${pct(c.g)}</span><strong></strong>${icon('M9 5l7 7-7 7')}<small>${num(c.len / 1000, 1)} km · +${num(c.dh)} m · od ${num(c.a * trip.step / 1000, 1)} km</small></button></li>`).join('')
+    `<li><button><span class="g" style="background:${color(c.g)};color:${on(c.g)}">${pct(c.g)}</span><strong></strong>${icon('M9 5l7 7-7 7')}<small>${category(c) ? `<b>${category(c)}</b> · ` : ''}${num(c.len / 1000, 1)} km · +${num(c.dh)} m · od ${num(c.a * trip.step / 1000, 1)} km</small></button></li>`).join('')
     || '<li class="none">Na tej trasie nie ma podjazdu, który ma co najmniej 50 m przewyższenia i średnio 3%.</li>';
   $('rows').querySelectorAll('button').forEach((b, i) => { b.onclick = () => openClimb(all[i]); });
   const name = () => $('rows').querySelectorAll('strong').forEach((el, i) => { el.textContent = topName(all[i].b) || 'Podjazd ' + (i + 1); });
