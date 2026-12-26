@@ -68,6 +68,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke
 
 #msg{flex:none;max-width:calc(100% - 24px);margin:10px 0 0;padding:9px 16px;border-radius:20px;font-size:14px;font-weight:550}
 #msg.err{color:var(--err)}
+#msg button{margin:-9px -8px -9px 8px;padding:9px 8px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
 #msg:empty,#search:has(#list:not([hidden]))+#msg{display:none}
 #msg.busy{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;padding:0}
 
@@ -108,6 +109,20 @@ dd small{font-size:15px;font-weight:650;letter-spacing:0;margin-left:2px}
 #svg .stop line{stroke:var(--ink);stroke-dasharray:2 3}#svg .stop circle{fill:var(--ink)}#svg .stop text{fill:var(--card);font:800 10px var(--num)}
 #cross line{stroke:var(--ink);stroke-width:1.5}#cross circle{fill:var(--card);stroke:var(--ink);stroke-width:3}
 #tip{position:absolute;top:0;pointer-events:none;background:var(--ink);color:var(--card);border-radius:10px;padding:5px 10px;font:650 13px/1.3 var(--num);white-space:nowrap}
+.acts{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;margin:10px 0 2px}
+.acts button{display:grid;gap:3px;place-items:center;padding:8px 2px 7px;border-radius:13px;background:var(--fill);font-size:12px;font-weight:600;white-space:nowrap}
+#save[aria-pressed=true] svg{fill:currentColor}
+/* zapisane trasy */
+#saved{width:calc(100% - 24px);margin:auto 0 calc(12px + env(safe-area-inset-bottom));border-radius:20px;overflow:hidden;display:flex;flex-direction:column}
+#saved>button{flex:none;display:grid;grid-template-columns:20px 1fr 20px;gap:12px;align-items:center;height:50px;padding:0 14px;text-align:left;font-weight:600}
+#saved>button svg:last-child{transition:transform .2s;transform:rotate(180deg)}
+#saved>button[aria-expanded=true] svg:last-child{transform:none}
+#saved ul{margin:0;padding:0 0 6px;list-style:none;max-height:min(40dvh,320px);overflow-y:auto}
+#saved li{display:flex;align-items:center;border-top:1px solid var(--line)}
+#saved li button:first-child{flex:1;padding:9px 0 9px 14px;text-align:left;font-weight:550}
+#saved li button:first-child>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#saved small{font-size:14px;font-weight:400;color:var(--soft)}
+#saved li button:last-child{flex:none;display:grid;place-items:center;width:48px;height:48px;color:var(--soft)}
 #hint{margin:8px 0 0;font-size:13px;color:var(--soft)}
 h2{margin:14px 0 4px;font-size:17px;font-weight:700}
 #rows{margin:0;padding:0;list-style:none;font-variant-numeric:tabular-nums;font-size:14px}
@@ -153,6 +168,7 @@ h2{margin:14px 0 4px;font-size:17px;font-weight:700}
   #sheet{width:auto;margin:0;min-height:0;max-height:none;border-radius:24px;animation:none;transform:none!important}
   #head{padding-top:16px;cursor:auto;touch-action:auto}#grab{display:none}
   #svg{height:190px}
+  #saved{width:auto;margin:0}
   .maplibregl-ctrl-bottom-left{left:410px}
 }
 @media(prefers-reduced-motion:reduce){*,::after{transition:none!important;animation:none!important}}
@@ -171,6 +187,10 @@ h2{margin:14px 0 4px;font-size:17px;font-weight:700}
     <ul id="list" role="listbox" aria-label="Podpowiedzi" hidden></ul>
   </div>
   <p id="msg" class="card" role="status">Wpisz start i koniec albo dotknij mapy</p>
+  <section id="saved" class="card" hidden>
+    <button id="openSaved" aria-expanded="false" aria-controls="routes"><svg class="i" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></svg><span>Zapisane trasy</span><svg class="i" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+    <ul id="routes" hidden></ul>
+  </section>
   <section id="sheet" class="card" aria-label="Profil trasy" hidden>
     <div id="head"><button id="grab" aria-label="Pokaż lub ukryj szczegóły" aria-expanded="true" aria-controls="body"></button><dl id="stats"></dl></div>
     <div id="body">
@@ -185,6 +205,12 @@ h2{margin:14px 0 4px;font-size:17px;font-weight:700}
         </select><svg class="i" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></div>
       </div>
       <div id="chart"><svg id="svg" role="img"></svg><div id="tip" hidden></div></div>
+      <div class="acts" id="acts">
+        <button id="gpx"><svg class="i" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>GPX</button>
+        <button id="share"><svg class="i" viewBox="0 0 24 24"><path d="M12 15V4M8 7l4-4 4 4M6 11H5v9h14v-9h-1"/></svg>Udostępnij</button>
+        <button id="save" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></svg><span>Zapisz</span></button>
+        <button id="clear"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>Nowa trasa</button>
+      </div>
       <p id="hint">Dotknij mapy, żeby dodać punkt po drodze. Punkty na mapie możesz przeciągać.</p>
       <h2 id="title">Odcinki</h2>
       <ol id="rows"></ol>
@@ -193,6 +219,7 @@ h2{margin:14px 0 4px;font-size:17px;font-weight:700}
 </main>
 <script src="vendor/maplibre-gl-5.24.1/maplibre-gl.js"></script>
 <script>
+'use strict';
 {
 const $ = id => document.getElementById(id);
 const DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
@@ -301,7 +328,24 @@ let trip = null, climb = null, segLen = 100, ctl = null;
 const overview = () => climb === trip && trip.mixed;
 const dark = matchMedia('(prefers-color-scheme: dark)'), wide = matchMedia('(min-width: 700px)');
 const styleUrl = () => 'https://tiles.openfreemap.org/styles/' + (dark.matches ? 'fiord' : 'bright');
-const saved = location.hash.slice(1).split(';').map(p => p.split(',').map(Number)).filter(p => p.length === 2 && p.every(Number.isFinite));
+const PROFILES = [...$('profile').options].map(o => o.value);
+// Adres strony przechowuje całą trasę: #szer,dł,nazwa;szer,dł,nazwa;profil
+function readHash(hash) {
+  const parts = hash.replace(/^#/, '').split(';'), points = [];
+  for (const part of parts) {
+    const [lat, lng, name] = part.split(',');
+    if (!name && lng === undefined) continue;
+    let text = '';
+    try { text = decodeURIComponent(name ?? ''); } catch {}
+    if (lat && lng && Math.abs(+lat) <= 85 && Math.abs(+lng) <= 180) points.push({lat: +lat, lng: +lng, name: text});
+  }
+  return {points: points.slice(0, MAX_STOPS), profile: parts.find(v => PROFILES.includes(v)) ?? PROFILES[0]};
+}
+function makeHash() {
+  const set = stops.filter(s => s.pin), profile = $('profile').value;
+  if (!stops[0].pin) return '';
+  return '#' + set.map(s => { const p = s.pin.getLngLat(); return p.lat.toFixed(5) + ',' + p.lng.toFixed(5) + (s.name === HERE ? '' : ',' + encodeURIComponent(s.name)); }).concat(profile === PROFILES[0] ? [] : profile).join(';');
+}
 const map = new maplibregl.Map({container: 'map', style: styleUrl(), center: [19.6, 50.2], zoom: 6.5, maxPitch: 0, dragRotate: false,
   locale: {'NavigationControl.ZoomIn': 'Przybliż', 'NavigationControl.ZoomOut': 'Oddal', 'GeolocateControl.FindMyLocation': 'Moja lokalizacja'}});
 map.touchZoomRotate.disableRotation();
@@ -331,7 +375,7 @@ function makeStop(at) {
   s.badge = s.grip.firstChild;
   $('stops').insertBefore(s.row, stops[at]?.row ?? null);
   stops.splice(at, 0, s);
-  s.x.onclick = () => { const gone = stops.length > 2; clear(s); update(); if (!gone) s.input.focus(); };
+  s.x.onclick = () => { const gone = stops.length > 2; remove(s); if (!gone) s.input.focus(); };
   listen(s);
   dragRow(s);
   label();
@@ -384,6 +428,12 @@ function clear(s) {
     s.row.remove();
     label();
   } else rename(s, '');
+}
+function remove(s) {
+  const before = makeHash(), name = s.name, was = s.pin && stops.length > 2;
+  clear(s);
+  if (was) tell('Usunięto: ' + name, before);
+  update();
 }
 function shift(s, to) {
   const from = stops.indexOf(s);
@@ -521,7 +571,7 @@ function openBubble(at, title, note) {
     ['Dodaj po drodze', () => empty ? (fill(empty, at, title), update()) : addVia(at, title)], [set(0), set(-1)]);
 }
 function openPin(s) {
-  showBubble(s.pin.getLngLat(), s.name, s.name === HERE ? '' : s.pin.getElement().title, ['Usuń punkt', () => { clear(s); update(); }]);
+  showBubble(s.pin.getLngLat(), s.name, s.name === HERE ? '' : s.pin.getElement().title, ['Usuń punkt', () => remove(s)]);
 }
 // main = [napis, działanie] dużego przycisku, ends = działania przycisków Start i Koniec
 function showBubble(at, title, note, main, ends) {
@@ -543,11 +593,25 @@ function showBubble(at, title, note, main, ends) {
 map.on('mousemove', ev => { map.getCanvas().style.cursor = map.getLayer('spots') && map.queryRenderedFeatures(ev.point, {layers: ['spots']}).length ? 'pointer' : ''; });
 
 /* ---------- przepływ ---------- */
-// cls: '' = podpowiedź, 'busy' = pasek postępu, 'err' = błąd
-function say(t, cls = '') {
+// cls: '' = podpowiedź, 'busy' = pasek postępu, 'err' = błąd; action = [napis, działanie] przycisku obok
+function say(t, cls = '', action) {
   $('msg').textContent = t;
+  if (action) $('msg').append(Object.assign(document.createElement('button'), {textContent: action[0], onclick: action[1]}));
   $('msg').className = 'card ' + cls;
   $('search').classList.toggle('busy', cls === 'busy');
+}
+// Krótka informacja, która sama znika; undo = adres trasy, do której można wrócić
+let note = null, noteTimer = 0;
+function tell(text, undo) {
+  note = {text, action: undo && ['Cofnij', () => { note = null; load(undo); }]};
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => { note = null; if (!$('msg').matches('.busy,.err')) remind(); }, undo ? 8000 : 3000);
+  remind();
+}
+function remind() {
+  const first = stops[0].pin, last = stops.at(-1).pin;
+  if (note) return say(note.text, '', note.action);
+  say(!first && !last ? 'Wpisz start i koniec albo dotknij mapy' : !last ? 'Teraz wskaż koniec' : !first ? 'Teraz wskaż start' : stops.some(s => !s.pin) ? 'Wpisz punkt po drodze albo dotknij mapy' : '');
 }
 const lineOf = (v, len, c) => split(v, len).map(s => ({type: 'Feature', properties: {c: c ?? color(s.g)},
   geometry: {type: 'LineString', coordinates: v.pts.slice(s.a, s.b + 1).map(p => p.slice(0, 2))}}));
@@ -625,10 +689,11 @@ async function update(fresh) {
   const mine = ctl = new AbortController();
   const set = stops.filter(s => s.pin), ll = set.map(s => s.pin.getLngLat()), first = stops[0].pin, last = stops.at(-1).pin;
   bubble?.remove();
-  history.replaceState({names: set.map(s => s.name)}, '', first ? '#' + ll.map(p => p.lat.toFixed(5) + ',' + p.lng.toFixed(5)).join(';') : location.pathname + location.search);
+  history.replaceState(null, '', makeHash() || location.pathname + location.search);
+  listSaved();
   if (!first || !last) {
     show(null);
-    return say(first ? 'Teraz wskaż koniec' : last ? 'Teraz wskaż start' : 'Wpisz start i koniec albo dotknij mapy');
+    return remind();
   }
   say('Liczę trasę…', 'busy');
   try {
@@ -651,12 +716,12 @@ async function update(fresh) {
       cuts.push(d);
     }
     // Trasa z podjazdami i zjazdami dostaje podsumowanie i listę podjazdów, a pojedynczy podjazd od razu szczegóły
-    show({...s, e, up, down, cuts, mixed: s.total > 40000 || Math.min(up, down) > Math.max(30, .2 * Math.max(up, down))});
-    say(stops.length > set.length ? 'Wpisz punkt po drodze albo dotknij mapy' : '');
+    show({...s, line, e, up, down, cuts, mixed: s.total > 40000 || Math.min(up, down) > Math.max(30, .2 * Math.max(up, down))});
+    remind();
     // Na wąskim ekranie zwijamy podpis mapy do ikony „i”, żeby nie zasłaniał trasy
-    const note = document.querySelector('.maplibregl-ctrl-attrib.maplibregl-compact');
-    note?.classList.remove('maplibregl-compact-show');
-    note?.removeAttribute('open');
+    const credit = document.querySelector('.maplibregl-ctrl-attrib.maplibregl-compact');
+    credit?.classList.remove('maplibregl-compact-show');
+    credit?.removeAttribute('open');
     if (fresh === true || !inView(s.pts)) fit(s.pts, fresh === true);
   } catch (err) {
     if (mine.signal.aborted) return;
@@ -674,7 +739,7 @@ $('add').onclick = () => {
   const s = makeStop(stops.length - 1);
   if (!$('sheet').hidden) setPeek(true);
   dimSpots();
-  say('Wpisz punkt po drodze albo dotknij mapy');
+  remind();
   s.input.focus();
 };
 // Na telefonie lista punktów zwija się do jednego wiersza, gdy panel z wynikiem jest otwarty
@@ -772,16 +837,110 @@ function listen(s) {
   };
   f.onblur = () => {
     closeList();
-    if (!f.value.trim() && s.pin) { clear(s); update(); }
+    if (!f.value.trim() && s.pin) remove(s);
     else f.value = s.name;      // wpisany tekst bez wyboru z listy niczego nie zmienia
   };
 }
 // Dotknięcie podpowiedzi nie może zabrać fokusu z pola, bo lista zniknęłaby przed kliknięciem
 $('list').onpointerdown = $('list').onmousedown = ev => ev.preventDefault();
 
+/* ---------- GPX, udostępnianie i zapisane trasy ---------- */
+function routeName() {
+  const named = stops.filter(s => s.name !== HERE).map(s => s.name), tops = climbs(trip).sort((a, b) => b.dh - a.dh).map(c => topName(c.b)).filter(Boolean);
+  const ends = [stops[0].name, stops.at(-1).name];
+  if (!ends.includes(HERE)) return ends[0] === ends[1] ? ends[0] + (stops[1].name !== HERE && stops.length > 2 ? ' – ' + stops[1].name : '') + ' – ' + ends[0] : ends.join(' – ');
+  return tops[0] ?? named[0] ?? 'Trasa ' + num(trip.total / 1000, 1) + ' km';
+}
+function gpx(title) {
+  const safe = t => t.replace(/[&<>"]/g, c => `&#${c.charCodeAt()};`), at = p => `lat="${p[1].toFixed(6)}" lon="${p[0].toFixed(6)}"`;
+  const vias = stops.slice(1, -1).filter(s => s.name !== HERE).map(s => `<wpt ${at(s.pin.getLngLat().toArray())}><name>${safe(s.name)}</name></wpt>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Podjazdy" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${safe(title)}</name></metadata>\n${vias.join('\n')}\n<trk><name>${safe(title)}</name><trkseg>\n`
+    + trip.line.map(p => `<trkpt ${at(p)}><ele>${p[2].toFixed(1)}</ele></trkpt>`).join('\n') + '\n</trkseg></trk>\n</gpx>\n';
+}
+// Na telefonie otwiera systemowe udostępnianie (np. prosto do aplikacji licznika), a gdy go nie ma, pobiera plik
+$('gpx').onclick = async () => {
+  const title = routeName(), plain = title.replace(/ł/g, 'l').replace(/Ł/g, 'L').normalize('NFD').replace(/[^\w -]/g, '').trim().replace(/[ -]+/g, '-').toLowerCase() || 'trasa';
+  const file = new File([gpx(title)], plain + '.gpx', {type: 'application/gpx+xml'});
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({files: [file]})) {
+    try { return await navigator.share({files: [file], title}); } catch (err) { if (err.name === 'AbortError') return; }
+  }
+  const a = Object.assign(document.createElement('a'), {href: URL.createObjectURL(file), download: file.name});
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  tell('Pobrano plik ' + file.name);
+};
+$('share').onclick = async () => {
+  if (navigator.share) {
+    try { return await navigator.share({title: routeName(), url: location.href}); } catch (err) { if (err.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(location.href); tell('Skopiowano link do trasy'); }
+  catch { tell('Nie udało się skopiować. Skopiuj adres strony.'); }
+};
+const KEY = 'podjazdy-trasy';
+function saved() { try { return JSON.parse(localStorage.getItem(KEY)) ?? []; } catch { return []; } }
+function store(list) {
+  try { localStorage.setItem(KEY, JSON.stringify(list)); return true; }
+  catch { tell('Przeglądarka nie pozwala zapisać trasy.'); return false; }
+}
+function listSaved() {
+  const list = saved(), here = makeHash(), empty = stops.every(s => !s.pin);
+  $('saved').hidden = !empty || !list.length;
+  $('openSaved').children[1].textContent = `Zapisane trasy (${list.length})`;
+  const on = list.some(r => r.hash === here);
+  $('save').setAttribute('aria-pressed', on);
+  $('save').lastElementChild.textContent = on ? 'Zapisana' : 'Zapisz';
+  $('routes').replaceChildren(...list.map(r => {
+    const li = document.createElement('li');
+    li.innerHTML = `<button><span></span><small></small></button><button aria-label="Usuń z zapisanych">${icon('M6 6l12 12M18 6L6 18')}</button>`;
+    const [go, x] = li.children;
+    go.children[0].textContent = r.name;
+    go.children[1].textContent = `${num(r.km, 1)} km · ${num(r.up)} m w górę`;
+    go.onclick = () => load(r.hash);
+    x.onclick = () => {
+      if (!store(saved().filter(o => o.hash !== r.hash))) return;
+      tell('Usunięto: ' + r.name);
+      note.action = ['Cofnij', () => { note = null; store(list); listSaved(); remind(); }];
+      remind();
+      listSaved();
+    };
+    return li;
+  }));
+  placeControls();
+}
+$('openSaved').onclick = () => {
+  const open = $('routes').hidden;
+  $('routes').hidden = !open;
+  $('openSaved').setAttribute('aria-expanded', open);
+  placeControls();
+};
+$('save').onclick = () => {
+  const hash = makeHash(), list = saved();
+  if (list.some(r => r.hash === hash)) { if (store(list.filter(r => r.hash !== hash))) tell('Usunięto z zapisanych'); }
+  else {
+    const name = window.prompt('Nazwa trasy', routeName());
+    if (name === null) return;
+    if (store([{hash, name: name.trim() || routeName(), km: trip.total / 1000, up: trip.up}, ...list])) tell('Zapisano na tym urządzeniu');
+  }
+  listSaved();
+};
+$('clear').onclick = () => { const before = makeHash(); load(''); tell('Trasa wyczyszczona', before); };
+// Otwiera trasę z adresu: zapisaną, z linku albo cofniętą
+function load(hash) {
+  note = null;
+  const {points, profile} = readHash(hash);
+  while (stops.length) { const s = stops.pop(); s.pin?.remove(); s.row.remove(); }
+  $('profile').value = profile;
+  for (let i = 0; i < Math.max(2, points.length); i++) makeStop(i);
+  points.forEach((p, i) => pin(stops[i], p, p.name || undefined));
+  if (points.length === 1) map.jumpTo({center: points[0], zoom: 13});
+  setPeek(false);
+  update(true);
+}
+window.addEventListener('hashchange', () => load(location.hash));
+
 /* ---------- wysuwany panel ---------- */
 let peek = false;
-const sheetHeight = () => $('sheet').hidden || wide.matches ? 0 : peek ? $('head').offsetHeight : $('sheet').offsetHeight;
+const sheetHeight = () => wide.matches ? 0 : !$('saved').hidden ? $('saved').offsetHeight + 12 : $('sheet').hidden ? 0 : peek ? $('head').offsetHeight : $('sheet').offsetHeight;
 function placeControls() { document.documentElement.style.setProperty('--sheet', sheetHeight() + 'px'); }
 function setPeek(v) {
   peek = v;
@@ -832,6 +991,7 @@ function render() {
     `<label><input type="radio" name="seg" value="${z}" ${z === segLen ? 'checked' : ''}><span>${z < 1000 ? z + ' m' : '1 km'}</span></label>`).join('');
   $('segs').hidden = whole;
   $('back').hidden = climb === trip;
+  $('acts').hidden = climb !== trip;
   $('title').textContent = whole ? 'Podjazdy' : 'Odcinki';
   $('rows').className = whole ? 'climbs' : '';
   if (whole) listClimbs();
@@ -929,16 +1089,10 @@ const ro = new ResizeObserver(draw), so = new ResizeObserver(() => peek ? setPee
 ro.observe($('chart'));
 so.observe($('sheet'));
 
-makeStop(0);
-makeStop(1);
-if (saved.length) {
-  const old = history.state?.names ?? [];
-  saved.slice(0, MAX_STOPS).forEach(([lat, lng], i, all) => {
-    if (i > 1) makeStop(stops.length);
-    pin(stops[i], {lng, lat}, old[i] || undefined);
-  });
-  map.jumpTo({center: [saved[0][1], saved[0][0]], zoom: 13});
-  update(true);
+{
+  const {points} = readHash(location.hash);
+  if (points.length) map.jumpTo({center: points[0], zoom: 13});
+  load(location.hash);
 }
 }
 </script>
