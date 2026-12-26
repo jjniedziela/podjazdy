@@ -16,8 +16,8 @@
 <link rel="stylesheet" href="vendor/maplibre-gl-5.24.1/maplibre-gl.css">
 <style>
 :root{color-scheme:light dark;--card:#fff;--ink:#111418;--soft:#5d656f;--fill:#eef0f3;--thumb:#fff;--line:#e3e6ea;--grab:#c9ced6;--err:#c1121f;
-  --shadow:0 1px 2px #0000001a,0 8px 28px #0000002e;--num:ui-rounded,"SF Pro Rounded",system-ui,sans-serif;--sheet:0px}
-@media(prefers-color-scheme:dark){:root{--card:#171b26;--ink:#f3f5f9;--soft:#a4adbd;--fill:#262c3b;--thumb:#454e63;--line:#2e3546;--grab:#4b556b;--err:#ff8a8f}}
+  --shadow:0 1px 2px #0000001a,0 8px 28px #0000002e;--num:ui-rounded,"SF Pro Rounded",system-ui,sans-serif;--sheet:0px;--s0:#aab3bf;--s1:#4453c9;--s2:#b3601f}
+@media(prefers-color-scheme:dark){:root{--card:#171b26;--ink:#f3f5f9;--soft:#a4adbd;--fill:#262c3b;--thumb:#454e63;--line:#2e3546;--grab:#4b556b;--err:#ff8a8f;--s0:#5c677c;--s1:#7f8cf5;--s2:#d07a35}}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%;overflow:hidden;overscroll-behavior:none}
@@ -112,6 +112,18 @@ dd small{font-size:15px;font-weight:650;letter-spacing:0;margin-left:2px}
 .acts{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;margin:10px 0 2px}
 .acts button{display:grid;gap:3px;place-items:center;padding:8px 2px 7px;border-radius:13px;background:var(--fill);font-size:12px;font-weight:600;white-space:nowrap}
 #save[aria-pressed=true] svg{fill:currentColor}
+#ways{margin:14px 0 0}
+#ways .bar{display:flex;gap:2px;height:10px;border-radius:5px;overflow:hidden}
+#ways .bar i{min-width:3px}
+#ways .w0{background:var(--s0)}#ways .w1{background:var(--s1)}#ways .w2{background:var(--s2)}
+#ways .w3{background:repeating-linear-gradient(135deg,var(--s0) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px var(--s0)}
+#ways ul{display:flex;flex-wrap:wrap;gap:2px 16px;margin:7px 0 0;padding:0;list-style:none;font-size:14px}
+#ways li{display:flex;align-items:center;gap:6px;white-space:nowrap}
+#ways li i{width:10px;height:10px;border-radius:3px}
+#ways p{margin:4px 0 0;font-size:13px;color:var(--soft)}
+#ride>span{white-space:nowrap}
+#ride{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 0;font-weight:550}
+#ride .pick select{height:36px;font-size:14px;padding-left:12px}#ride .pick svg{top:10px}
 /* zapisane trasy */
 #saved{width:calc(100% - 24px);margin:auto 0 calc(12px + env(safe-area-inset-bottom));border-radius:20px;overflow:hidden;display:flex;flex-direction:column}
 #saved>button{flex:none;display:grid;grid-template-columns:20px 1fr 20px;gap:12px;align-items:center;height:50px;padding:0 14px;text-align:left;font-weight:600}
@@ -200,6 +212,8 @@ h2{margin:14px 0 4px;font-size:17px;font-weight:700}
         <fieldset class="seg" id="segs" aria-label="Długość odcinka"></fieldset>
         <div class="pick"><select id="profile" aria-label="Rodzaj trasy">
           <option value="fastbike">Szosa</option>
+          <option value="fastbike-verylowtraffic">Mały ruch</option>
+          <option value="gravel">Gravel</option>
           <option value="trekking">Trekking</option>
           <option value="shortest">Najkrótsza</option>
         </select><svg class="i" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></div>
@@ -211,9 +225,13 @@ h2{margin:14px 0 4px;font-size:17px;font-weight:700}
         <button id="save" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></svg><span>Zapisz</span></button>
         <button id="clear"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>Nowa trasa</button>
       </div>
-      <p id="hint">Dotknij mapy, żeby dodać punkt po drodze. Punkty na mapie możesz przeciągać.</p>
+      <div id="ways"></div>
+      <div id="ride"><span></span><div class="pick"><select id="pace" aria-label="Tempo jazdy">
+        <option value="110">Spokojnie</option><option value="160" selected>Średnie tempo</option><option value="220">Mocno</option>
+      </select><svg class="i" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></div></div>
       <h2 id="title">Odcinki</h2>
       <ol id="rows"></ol>
+      <p id="hint">Dotknij mapy, żeby dodać punkt po drodze. Punkty na mapie możesz przeciągać.</p>
     </div>
   </section>
 </main>
@@ -230,6 +248,13 @@ const MAX_STOPS = 12;
 const SIZES = [100, 200, 500, 1000];
 // Progi nachylenia [%]: jasny = łagodnie, ciemny = stromo. Zjazd jest niebieskoszary.
 const BINS = [[-1, '#a3b5c6'], [3, '#ffe08a'], [6, '#ffb74a'], [9, '#ff7f3f'], [12, '#dc2f35'], [15, '#a81450'], [Infinity, '#6f1660']];
+// Rodzaje nawierzchni; ostatni to brak informacji w OpenStreetMap
+const WAYS = ['Asfalt, kostka', 'Bruk', 'Szuter, grunt', 'Brak danych'];
+function wayKind(tags) {
+  const surface = / surface=([\w:]+)/.exec(' ' + tags)?.[1], grade = /tracktype=grade(\d)/.exec(tags)?.[1];
+  if (!surface) return grade ? (grade === '1' ? 0 : 2) : 3;
+  return /^(asphalt|paved|concrete|chipseal|paving_stones|metal|wood|rubber|tartan)/.test(surface) ? 0 : /^(sett|cobblestone|unhewn|grass_paver)/.test(surface) ? 1 : 2;
+}
 const color = g => BINS.find(b => g < b[0])[1];
 const on = g => g < 9 ? '#111418' : '#fff';      // kolor tekstu na tle odcinka
 const num = (v, d = 0) => v.toLocaleString('pl-PL', {minimumFractionDigits: d, maximumFractionDigits: d}).replace(/^-(?=[0,]*$)/, '').replace('-', '−');
@@ -291,6 +316,17 @@ function steepest(e, step, len) {
   }
   return best;
 }
+// Czas jazdy [s] ze stałą mocą [W]: rower z kolarzem 85 kg, na zjazdach najwyżej 43 km/h
+function rideTime({e, step}, watts) {
+  let t = 0, v = 5;
+  for (let i = 1; i < e.length; i++) {
+    const slope = (e[i] - e[i - 1]) / step, push = 85 * 9.81 * (slope + .005);
+    for (let k = 0; k < 8; k++) v = Math.max(.8, v - (v * (push + .21 * v * v) - watts * .97) / Math.max(20, push + .63 * v * v));
+    v = Math.min(v, 12);
+    t += step / v;
+  }
+  return t;
+}
 function split({e, step, total}, len) {
   const n = Math.max(1, Math.floor(total / len) + (total % len >= len / 2 ? 1 : 0)), out = [];
   for (let i = 0; i < n; i++) {
@@ -329,7 +365,7 @@ const overview = () => climb === trip && trip.mixed;
 const dark = matchMedia('(prefers-color-scheme: dark)'), wide = matchMedia('(min-width: 700px)');
 const styleUrl = () => 'https://tiles.openfreemap.org/styles/' + (dark.matches ? 'fiord' : 'bright');
 const PROFILES = [...$('profile').options].map(o => o.value);
-// Adres strony przechowuje całą trasę: #szer,dł,nazwa;szer,dł,nazwa;profil
+// Adres strony przechowuje całą trasę: #szer,dł,nazwa;szer,dł,nazwa;profil (~ przed nazwą: nadana przez aplikację)
 function readHash(hash) {
   const parts = hash.replace(/^#/, '').split(';'), points = [];
   for (const part of parts) {
@@ -344,7 +380,7 @@ function readHash(hash) {
 function makeHash() {
   const set = stops.filter(s => s.pin), profile = $('profile').value;
   if (!stops[0].pin) return '';
-  return '#' + set.map(s => { const p = s.pin.getLngLat(); return p.lat.toFixed(5) + ',' + p.lng.toFixed(5) + (s.name === HERE ? '' : ',' + encodeURIComponent(s.name)); }).concat(profile === PROFILES[0] ? [] : profile).join(';');
+  return '#' + set.map(s => { const p = s.pin.getLngLat(); return p.lat.toFixed(5) + ',' + p.lng.toFixed(5) + (s.name === HERE ? '' : ',' + (s.auto ? '~' : '') + encodeURIComponent(s.name)); }).concat(profile === PROFILES[0] ? [] : profile).join(';');
 }
 const map = new maplibregl.Map({container: 'map', style: styleUrl(), center: [19.6, 50.2], zoom: 6.5, maxPitch: 0, dragRotate: false,
   locale: {'NavigationControl.ZoomIn': 'Przybliż', 'NavigationControl.ZoomOut': 'Oddal', 'GeolocateControl.FindMyLocation': 'Moja lokalizacja'}});
@@ -364,6 +400,9 @@ map.on('style.load', () => {
   const layout = {'line-cap': 'round', 'line-join': 'round'};
   map.addLayer({id: 'route-case', type: 'line', source: 'route', layout, paint: {'line-color': dark.matches ? '#fff' : '#111418', 'line-width': 9}});
   map.addLayer({id: 'route', type: 'line', source: 'route', layout, paint: {'line-color': ['get', 'c'], 'line-width': 6}});
+  map.addLayer({id: 'route-rough', type: 'line', source: 'route', filter: ['has', 'rough'], paint: {'line-color': '#fff', 'line-width': 2.5, 'line-dasharray': [1.2, 1.4]}});
+  map.setFilter('route', ['has', 'c']);
+  map.setFilter('route-case', ['has', 'c']);
   addSpots();
   drawRoute();
 });
@@ -408,16 +447,25 @@ function label() {
     $('brief').children[2].textContent = last - 1 + ' po drodze';
   }
 }
-function rename(s, text) { s.input.value = s.name = text; label(); }
-function pin(s, lngLat, text = HERE) {
+// auto = nazwa pobliskiej miejscowości nadana przez aplikację, a nie wybrana przez człowieka
+function rename(s, text, auto = false) { s.input.value = s.name = text; s.auto = auto; label(); }
+function placeNear(lngLat) {
+  const at = maplibregl.LngLat.convert(lngLat).toArray(), id = Object.entries(map.getStyle()?.sources ?? {}).find(([k, v]) => v.type === 'vector' && k !== 'spots')?.[0];
+  if (!id) return '';
+  const reach = {city: 3000, town: 2000, village: 1500, hamlet: 1000, suburb: 1500, quarter: 1000, neighbourhood: 700};
+  return map.querySourceFeatures(id, {sourceLayer: 'place'}).map(({properties: p, geometry: g}) => ({name: p['name:pl'] || p.name, d: g.type === 'Point' ? dist(g.coordinates, at) / (reach[p.class] ?? 0) : Infinity}))
+    .filter(p => p.name && p.d < 1).sort((a, b) => a.d - b.d)[0]?.name ?? '';
+}
+function pin(s, lngLat, text, auto = false) {
+  if (!text) { text = placeNear(lngLat) || HERE; auto = text !== HERE; }
   if (!s.pin) {
     const el = Object.assign(document.createElement('div'), {className: 'pt pin'});
     el.onclick = ev => { ev.stopPropagation(); openPin(s); };
     s.pin = new maplibregl.Marker({element: el, draggable: true}).setLngLat(lngLat).addTo(map);
     s.pin.on('dragstart', () => bubble?.remove());
-    s.pin.on('dragend', () => { rename(s, HERE); update(); });
+    s.pin.on('dragend', () => { pin(s, s.pin.getLngLat()); update(); });
   } else s.pin.setLngLat(lngLat);
-  rename(s, text);
+  rename(s, text, auto);
 }
 // Przy dwóch punktach zostaje puste pole, przy większej liczbie punkt znika z listy
 function clear(s) {
@@ -498,7 +546,7 @@ function dragRow(s) {
 map.on('click', ev => {
   if (openSpot(ev.point)) return;
   const s = stops.find(s => !s.pin);
-  if (!s) return openBubble(ev.lngLat, HERE, '');
+  if (!s) return openBubble(ev.lngLat, placeNear(ev.lngLat) || HERE, '', true);
   fill(s, ev.lngLat);
   update();
 });
@@ -560,15 +608,16 @@ function openSpot({x, y}) {
   openBubble(f.geometry.coordinates, name || KINDS[kind][0], (name ? KINDS[kind][0] + ' · ' : '') + num(h) + ' m n.p.m.');
   return true;
 }
-function openBubble(at, title, note) {
+function openBubble(at, title, note, auto = false) {
+  const named = auto ? undefined : title;       // nazwę miejscowości pin() dobierze sam
   const set = i => () => {
-    pin(stops.at(i), at, title);
+    pin(stops.at(i), at, named);
     if (!stops.every(s => s.pin)) map.easeTo({center: at, zoom: Math.max(map.getZoom(), 12)});
     update();
   };
   const ready = stops[0].pin && stops.at(-1).pin, empty = stops.slice(1, -1).find(s => !s.pin);
   showBubble(at, title, note, ready && (empty || stops.length < MAX_STOPS) &&
-    ['Dodaj po drodze', () => empty ? (fill(empty, at, title), update()) : addVia(at, title)], [set(0), set(-1)]);
+    ['Dodaj po drodze', () => empty ? (fill(empty, at, named), update()) : addVia(at, named)], [set(0), set(-1)]);
 }
 function openPin(s) {
   showBubble(s.pin.getLngLat(), s.name, s.name === HERE ? '' : s.pin.getElement().title, ['Usuń punkt', () => remove(s)]);
@@ -618,6 +667,8 @@ const lineOf = (v, len, c) => split(v, len).map(s => ({type: 'Feature', properti
 function drawRoute() {
   // przy jednym podjeździe z dłuższej trasy reszta jest szara
   const features = !climb ? [] : climb === trip ? lineOf(trip, segLen) : [...lineOf(trip, trip.total, '#9aa3b0'), ...lineOf(climb, segLen)];
+  if (trip) for (const {from, to, k} of trip.runs) if (k === 1 || k === 2) features.push({type: 'Feature', properties: {rough: 1}, geometry: {type: 'LineString',
+    coordinates: trip.pts.slice(Math.floor(from / trip.step), Math.ceil(to / trip.step) + 1).map(p => p.slice(0, 2))}});
   map.getSource('route')?.setData({type: 'FeatureCollection', features});     // przed wczytaniem stylu zrobi to style.load
   dimSpots();
 }
@@ -641,7 +692,7 @@ function fit(pts, now) {
 }
 // Szczegóły jednego podjazdu z trasy; bez podjazdu wracamy do całości
 function openClimb(c) {
-  if (c) show(trip, {pts: trip.pts.slice(c.a, c.b + 1), e: trip.e.slice(c.a, c.b + 1), step: trip.step, total: c.len});
+  if (c) show(trip, {pts: trip.pts.slice(c.a, c.b + 1), e: trip.e.slice(c.a, c.b + 1), step: trip.step, total: c.len, from: c.a * trip.step});
   else show(trip);
   fit(climb.pts);
 }
@@ -658,7 +709,8 @@ async function route(from, to, signal, retries = 2) {
   const q = [from, to].map(p => p.lng.toFixed(6) + ',' + p.lat.toFixed(6)).join('|');
   let status, text;
   try {
-    ({status, text} = await get('https://brouter.de/brouter', {lonlats: q, profile: $('profile').value, alternativeidx: 0, format: 'geojson'}, signal, 20000));
+    ({status, text} = await get('https://brouter.de/brouter', {lonlats: q, profile: $('profile').value, alternativeidx: 0, format: 'geojson',
+      ...($('profile').value === 'shortest' && {'profile:processUnusedTags': 1})}, signal, 20000));
   } catch {
     throw new Error('Serwer tras nie odpowiada. Spróbuj za chwilę.');     // przerwane zapytania pomija update()
   }
@@ -668,14 +720,21 @@ async function route(from, to, signal, retries = 2) {
     signal.throwIfAborted();
     return route(from, to, signal, retries - 1);
   }
-  let line;
-  try { line = JSON.parse(text).features[0].geometry.coordinates; }
+  let line, info;
+  try { ({geometry: {coordinates: line}, properties: info} = JSON.parse(text).features[0]); }
   catch { throw new Error(/not mapped|position/.test(text) ? 'Brak drogi w pobliżu jednego z punktów. Przesuń go bliżej drogi.' : 'Nie udało się wyznaczyć trasy między tymi punktami.'); }
   // Pojedyncze punkty mogą nie mieć wysokości: bierzemy najbliższą znaną
   const known = line.filter(p => Number.isFinite(p[2]));
   if (!known.length) throw new Error('Brak danych o wysokości dla tej trasy.');
   let last = known[0][2];
-  return line.map(p => [p[0], p[1], last = Number.isFinite(p[2]) ? p[2] : last]);
+  // Każdy wiersz opisu trasy podaje cechy drogi od poprzedniego wiersza do swojego punktu
+  const rows = (info.messages ?? []).slice(1), kinds = [];
+  let k = 0;
+  for (const p of line) {
+    kinds.push(rows[k] ? wayKind(rows[k][9]) : kinds.at(-1) ?? 3);
+    if (rows[k] && +rows[k][0] === Math.round(p[0] * 1e6) && +rows[k][1] === Math.round(p[1] * 1e6)) k++;
+  }
+  return {kinds, line: line.map(p => [p[0], p[1], last = Number.isFinite(p[2]) ? p[2] : last])};
 }
 // Policzone odcinki zostają w pamięci, więc zmiana jednego punktu nie liczy całej trasy od nowa
 const legs = new Map();
@@ -695,6 +754,11 @@ async function update(fresh) {
     show(null);
     return remind();
   }
+  if (set.length === 2 && dist(ll[0].toArray(), ll[1].toArray()) < 20) {      // pętla potrzebuje punktu po drodze
+    show(null);
+    if (stops.length < 3) makeStop(1);
+    return remind();
+  }
   say('Liczę trasę…', 'busy');
   try {
     const gaps = ll.slice(1).map((p, i) => dist(ll[i].toArray(), p.toArray()) / 1000);
@@ -703,20 +767,27 @@ async function update(fresh) {
     // najwyżej trzy zapytania naraz, żeby nie obciążać publicznego serwera
     const parts = [];
     let next = 0;
-    await Promise.all([0, 1, 2].map(async () => { while (next < gaps.length) { const i = next++; parts[i] = gaps[i] < .02 ? [] : await leg(ll[i], ll[i + 1], mine.signal); } }));
+    await Promise.all([0, 1, 2].map(async () => { while (next < gaps.length) { const i = next++; parts[i] = gaps[i] < .02 ? {line: [], kinds: []} : await leg(ll[i], ll[i + 1], mine.signal); } }));
     if (mine.signal.aborted) return;
-    const line = parts.flat(), s = line.length > 1 ? resample(line) : {total: 0};
+    const line = parts.flatMap(p => p.line), s = line.length > 1 ? resample(line) : {total: 0};
     if (s.total < 100) throw new Error('Trasa jest krótsza niż 100 m. Rozsuń punkty.');
     const e = smooth(s.pts.map(p => p[2]), s.step), up = ascent(e), down = ascent([...e].reverse());
     // cuts[i] = na którym metrze trasy leży punkt i
-    const cuts = [0];
+    // runs = odcinki tej samej nawierzchni: {from, to, k} w metrach trasy
+    const cuts = [0], runs = [];
     let d = 0, prev = null;
     for (const part of parts) {
-      for (const p of part) { if (prev) d += dist(prev, p); prev = p; }
+      part.line.forEach((p, i) => {
+        const from = d, k = part.kinds[i];
+        if (prev) d += dist(prev, p);
+        prev = p;
+        if (runs.at(-1)?.k === k) runs.at(-1).to = d;
+        else if (d > from) runs.push({from, to: d, k});
+      });
       cuts.push(d);
     }
     // Trasa z podjazdami i zjazdami dostaje podsumowanie i listę podjazdów, a pojedynczy podjazd od razu szczegóły
-    show({...s, line, e, up, down, cuts, mixed: s.total > 40000 || Math.min(up, down) > Math.max(30, .2 * Math.max(up, down))});
+    show({...s, line, e, up, down, cuts, runs, from: 0, mixed: s.total > 40000 || Math.min(up, down) > Math.max(30, .2 * Math.max(up, down))});
     remind();
     // Na wąskim ekranie zwijamy podpis mapy do ikony „i”, żeby nie zasłaniał trasy
     const credit = document.querySelector('.maplibregl-ctrl-attrib.maplibregl-compact');
@@ -755,6 +826,25 @@ function closeList() {
   $('list').hidden = true;
   for (const {input} of stops) { input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
 }
+// Podpowiedzi w pustym polu startu i końca
+function quick(s) {
+  const first = stops[0], last = stops.at(-1);
+  found = [];
+  if (s === last && first.pin) found.push({name: 'Wróć na start', area: 'Pętla: ' + first.name, path: 'M9 7L4 12l5 5M4 12h11a5 5 0 0 0 0-10h-2', run: () => { pin(last, first.pin.getLngLat(), first.name, first.auto); update(); }});
+  if ((s === first || s === last) && navigator.geolocation) found.push({name: ME, path: 'M12 2v4M12 18v4M2 12h4M18 12h4M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z', run: () => locate(s)});
+  if (found.length) { showList(s); mark(s.input, -1); }
+}
+const ME = 'Moja lokalizacja';
+function locate(s) {
+  say('Szukam lokalizacji…', 'busy');
+  navigator.geolocation.getCurrentPosition(({coords}) => {
+    const at = {lat: coords.latitude, lng: coords.longitude};
+    if (!stops.includes(s)) return;
+    pin(s, at, ME, true);
+    if (!stops[0].pin || !stops.at(-1).pin) map.jumpTo({center: at, zoom: 12});
+    update(true);
+  }, err => { remind(); tell(err.code === 1 ? 'Brak zgody na lokalizację. Włącz ją w ustawieniach przeglądarki.' : 'Nie udało się ustalić lokalizacji.'); }, {enableHighAccuracy: true, timeout: 12000, maximumAge: 60000});
+}
 function showList(s, note) {
   const field = s.input;
   $('list').replaceChildren(...(note ? [null] : found).map((p, i) => {
@@ -762,7 +852,7 @@ function showList(s, note) {
     li.setAttribute('role', 'option');
     if (!p) { li.setAttribute('aria-disabled', 'true'); li.textContent = note; return li; }
     li.id = 'opt' + i;
-    li.innerHTML = `<span>${icon(p.top ? 'M3 19l6-11 4 7 2-3 6 7z' : 'M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11zM12 10h.01')}</span>`;
+    li.innerHTML = `<span>${icon(p.path ?? (p.top ? 'M3 19l6-11 4 7 2-3 6 7z' : 'M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11zM12 10h.01'))}</span>`;
     li.append(p.name);
     if (p.area) li.append(Object.assign(document.createElement('small'), {textContent: p.area}));
     li.onclick = () => choose(s, i);
@@ -814,18 +904,20 @@ async function search(s) {
 }
 function choose(s, i) {
   const p = found[i];
-  fill(s, p.lngLat, p.name);
   closeList();
+  if (p.run) { s.input.value = s.name; s.input.blur(); return p.run(); }
+  fill(s, p.lngLat, p.name);
   s.input.blur();
   if (!stops[0].pin || !stops.at(-1).pin) map.jumpTo({center: p.lngLat, zoom: 13});
   update(true);
 }
 function listen(s) {
   const f = s.input;
-  f.onfocus = () => f.select();
+  f.onfocus = () => { f.select(); if (!f.value) quick(s); };
   f.oninput = () => {
     closeList();
     if (f.value.trim().length > 2) timer = setTimeout(search, 350, s);
+    else if (!f.value) quick(s);
   };
   f.onkeydown = ev => {
     if (ev.key === 'Escape') { closeList(); f.value = s.name; }
@@ -846,9 +938,10 @@ $('list').onpointerdown = $('list').onmousedown = ev => ev.preventDefault();
 
 /* ---------- GPX, udostępnianie i zapisane trasy ---------- */
 function routeName() {
-  const named = stops.filter(s => s.name !== HERE).map(s => s.name), tops = climbs(trip).sort((a, b) => b.dh - a.dh).map(c => topName(c.b)).filter(Boolean);
+  const plain = s => s.name === HERE || s.name === ME;
+  const named = stops.filter(s => !plain(s)).map(s => s.name), tops = climbs(trip).sort((a, b) => b.dh - a.dh).map(c => topName(c.b)).filter(Boolean);
   const ends = [stops[0].name, stops.at(-1).name];
-  if (!ends.includes(HERE)) return ends[0] === ends[1] ? ends[0] + (stops[1].name !== HERE && stops.length > 2 ? ' – ' + stops[1].name : '') + ' – ' + ends[0] : ends.join(' – ');
+  if (!plain(stops[0]) && !plain(stops.at(-1))) return ends[0] === ends[1] ? ends[0] + (stops[1].name !== HERE && stops.length > 2 ? ' – ' + stops[1].name : '') + ' – ' + ends[0] : ends.join(' – ');
   return tops[0] ?? named[0] ?? 'Trasa ' + num(trip.total / 1000, 1) + ' km';
 }
 function gpx(title) {
@@ -870,10 +963,11 @@ $('gpx').onclick = async () => {
   tell('Pobrano plik ' + file.name);
 };
 $('share').onclick = async () => {
+  const url = location.href.replaceAll(',~' + encodeURIComponent(ME), '');      // u odbiorcy to nie byłaby jego lokalizacja
   if (navigator.share) {
-    try { return await navigator.share({title: routeName(), url: location.href}); } catch (err) { if (err.name === 'AbortError') return; }
+    try { return await navigator.share({title: routeName(), url}); } catch (err) { if (err.name === 'AbortError') return; }
   }
-  try { await navigator.clipboard.writeText(location.href); tell('Skopiowano link do trasy'); }
+  try { await navigator.clipboard.writeText(url); tell('Skopiowano link do trasy'); }
   catch { tell('Nie udało się skopiować. Skopiuj adres strony.'); }
 };
 const KEY = 'podjazdy-trasy';
@@ -931,7 +1025,7 @@ function load(hash) {
   while (stops.length) { const s = stops.pop(); s.pin?.remove(); s.row.remove(); }
   $('profile').value = profile;
   for (let i = 0; i < Math.max(2, points.length); i++) makeStop(i);
-  points.forEach((p, i) => pin(stops[i], p, p.name || undefined));
+  points.forEach((p, i) => pin(stops[i], p, p.name.replace(/^~/, '') || HERE, p.name[0] === '~'));
   if (points.length === 1) map.jumpTo({center: points[0], zoom: 13});
   setPeek(false);
   update(true);
@@ -995,9 +1089,26 @@ function render() {
   $('title').textContent = whole ? 'Podjazdy' : 'Odcinki';
   $('rows').className = whole ? 'climbs' : '';
   if (whole) listClimbs();
+  showWays();
   $('body').scrollTop = 0;
   draw();
 }
+function showWays() {
+  const {from, total} = climb, sums = [0, 0, 0, 0];
+  for (const w of trip.runs) sums[w.k] += Math.max(0, Math.min(w.to, from + total) - Math.max(w.from, from));
+  const parts = sums.map((m, k) => ({m, k})).filter(w => w.m >= 10);
+  $('ways').innerHTML = `<div class="bar" aria-hidden="true">${parts.map(w => `<i class="w${w.k}" style="flex:${w.m}"></i>`).join('')}</div>`
+    + `<ul aria-label="Nawierzchnia">${parts.map(w => `<li><i class="w${w.k}"></i>${WAYS[w.k]} ${parts.length > 1 ? num(w.m / 1000, w.m < 9950 ? 1 : 0) + ' km' : '100%'}</li>`).join('')}</ul>`
+    + (sums[1] + sums[2] >= 10 ? '<p>Białe kreski na mapie to bruk, szuter albo grunt.</p>' : '');
+  showTime();
+}
+function showTime() {
+  const min = Math.round(rideTime(climb, +$('pace').value) / 60), h = Math.floor(min / 60);
+  $('ride').firstChild.textContent = 'Czas ok. ' + (h ? h + ' godz. ' : '') + (min % 60 || !h ? min % 60 + ' min' : '');
+}
+try { $('pace').value = localStorage.getItem('podjazdy-tempo') ?? '160'; } catch {}
+if (!$('pace').value) $('pace').value = '160';
+$('pace').onchange = () => { try { localStorage.setItem('podjazdy-tempo', $('pace').value); } catch {} showTime(); };
 function listClimbs() {
   const all = climbs(trip);
   $('rows').innerHTML = all.map(c =>
@@ -1010,7 +1121,7 @@ function listClimbs() {
 }
 // Nazwa szczytu podjazdu: punkt trasy, a jeśli go tam nie ma, to przełęcz, szczyt albo inny zielony punkt
 function topName(i) {
-  const set = stops.filter(s => s.pin), own = set.find((s, k) => s.name !== HERE && Math.abs(trip.cuts[k] - i * trip.step) < 400);
+  const set = stops.filter(s => s.pin), own = set.find((s, k) => s.name !== HERE && !s.auto && Math.abs(trip.cuts[k] - i * trip.step) < 400);
   if (own) return own.name;
   if (!map.getSource('spots')) return '';
   const near = map.querySourceFeatures('spots', {sourceLayer: 'punkty'}).filter(f => f.properties.name).map(({properties: {kind, name}, geometry}) => {
