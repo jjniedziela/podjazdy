@@ -53,7 +53,7 @@ button{cursor:pointer;border:0;background:none;padding:0}
 #brief{display:none;grid-column:1/-1;grid-template-columns:auto 1fr auto 20px;gap:12px;align-items:center;width:100%;height:50px;padding:0 14px;text-align:left;font-weight:550}
 #brief>span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #brief small{font-size:14px;font-weight:400;color:var(--soft);white-space:nowrap}
-@media(max-width:699.98px){.mini #stops,.mini .side{display:none}.mini #brief{display:grid}}
+@media(max-width:699.98px){.lang-ctrl.off{display:none}.mini #stops,.mini .side{display:none}.mini #brief{display:grid}}
 #swap:active:enabled{transform:rotate(180deg)}
 svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #list{grid-column:1/-1;margin:0;padding:6px;list-style:none;border-top:1px solid var(--line);max-height:min(46dvh,380px);overflow-y:auto}
@@ -135,6 +135,8 @@ dd small{font-size:15px;font-weight:650;letter-spacing:0;margin-left:2px}
 #saved li button:first-child>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #saved small{font-size:14px;font-weight:400;color:var(--soft)}
 #saved li button:last-child{flex:none;display:grid;place-items:center;width:48px;height:48px;color:var(--soft)}
+.lang{margin:14px 0 0;gap:8px;font-size:14px}
+.lang-ctrl button{font:700 14px var(--num);color:var(--ink)}
 #hint{margin:8px 0 0;font-size:13px;color:var(--soft)}
 h2{margin:14px 0 4px;font-size:17px;font-weight:700}
 #rows{margin:0;padding:0;list-style:none;font-variant-numeric:tabular-nums;font-size:14px}
@@ -183,6 +185,7 @@ h2{margin:14px 0 4px;font-size:17px;font-weight:700}
   #svg{height:190px}
   #saved{width:auto;margin:0}
   .maplibregl-ctrl-bottom-left{left:410px}
+  .back.lang{display:none}
 }
 @media(prefers-reduced-motion:reduce){*,::after{transition:none!important;animation:none!important}}
 </style>
@@ -193,46 +196,47 @@ h2{margin:14px 0 4px;font-size:17px;font-weight:700}
   <div id="search" class="card" role="search">
     <div id="stops"></div>
     <div class="side">
-      <button id="swap" aria-label="Odwróć trasę" disabled><svg class="i" viewBox="0 0 24 24"><path d="M8 4v16M4 8l4-4 4 4M16 20V4M12 16l4 4 4-4"/></svg></button>
-      <button id="add" aria-label="Dodaj punkt po drodze" disabled><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button id="swap" aria-label="Odwróć trasę" data-en-label="Reverse route" disabled><svg class="i" viewBox="0 0 24 24"><path d="M8 4v16M4 8l4-4 4 4M16 20V4M12 16l4 4 4-4"/></svg></button>
+      <button id="add" aria-label="Dodaj punkt po drodze" data-en-label="Add a stop" disabled><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
     </div>
-    <button id="brief" aria-label="Edytuj punkty trasy"><span class="pt a">A</span><span></span><small></small><svg class="i" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
-    <ul id="list" role="listbox" aria-label="Podpowiedzi" hidden></ul>
+    <button id="brief" aria-label="Edytuj punkty trasy" data-en-label="Edit route points"><span class="pt a">A</span><span></span><small></small><svg class="i" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+    <ul id="list" role="listbox" aria-label="Podpowiedzi" data-en-label="Suggestions" hidden></ul>
   </div>
-  <p id="msg" class="card" role="status">Wpisz start i koniec albo dotknij mapy</p>
+  <p id="msg" class="card" role="status"></p>
   <section id="saved" class="card" hidden>
     <button id="openSaved" aria-expanded="false" aria-controls="routes"><svg class="i" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></svg><span>Zapisane trasy</span><svg class="i" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
     <ul id="routes" hidden></ul>
   </section>
-  <section id="sheet" class="card" aria-label="Profil trasy" hidden>
-    <div id="head"><button id="grab" aria-label="Pokaż lub ukryj szczegóły" aria-expanded="true" aria-controls="body"></button><dl id="stats"></dl></div>
+  <section id="sheet" class="card" aria-label="Profil trasy" data-en-label="Route profile" hidden>
+    <div id="head"><button id="grab" aria-label="Pokaż lub ukryj szczegóły" data-en-label="Show or hide details" aria-expanded="true" aria-controls="body"></button><dl id="stats"></dl></div>
     <div id="body">
-      <button class="back" id="back" hidden><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Cała trasa</button>
+      <button class="back" id="back" hidden><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span data-en="Whole route">Cała trasa</span></button>
       <dl id="max"></dl>
       <div class="tools">
-        <fieldset class="seg" id="segs" aria-label="Długość odcinka"></fieldset>
-        <div class="pick"><select id="profile" aria-label="Rodzaj trasy">
-          <option value="fastbike">Szosa</option>
-          <option value="fastbike-verylowtraffic">Mały ruch</option>
+        <fieldset class="seg" id="segs" aria-label="Długość odcinka" data-en-label="Section length"></fieldset>
+        <div class="pick"><select id="profile" aria-label="Rodzaj trasy" data-en-label="Route type">
+          <option value="fastbike" data-en="Road bike">Szosa</option>
+          <option value="fastbike-verylowtraffic" data-en="Quiet roads">Mały ruch</option>
           <option value="gravel">Gravel</option>
           <option value="trekking">Trekking</option>
-          <option value="shortest">Najkrótsza</option>
+          <option value="shortest" data-en="Shortest">Najkrótsza</option>
         </select><svg class="i" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></div>
       </div>
       <div id="chart"><svg id="svg" role="img"></svg><div id="tip" hidden></div></div>
       <div class="acts" id="acts">
         <button id="gpx"><svg class="i" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>GPX</button>
-        <button id="share"><svg class="i" viewBox="0 0 24 24"><path d="M12 15V4M8 7l4-4 4 4M6 11H5v9h14v-9h-1"/></svg>Udostępnij</button>
+        <button id="share"><svg class="i" viewBox="0 0 24 24"><path d="M12 15V4M8 7l4-4 4 4M6 11H5v9h14v-9h-1"/></svg><span data-en="Share">Udostępnij</span></button>
         <button id="save" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></svg><span>Zapisz</span></button>
-        <button id="clear"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>Nowa trasa</button>
+        <button id="clear"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg><span data-en="New route">Nowa trasa</span></button>
       </div>
       <div id="ways"></div>
-      <div id="ride"><span></span><div class="pick"><select id="pace" aria-label="Tempo jazdy">
-        <option value="110">Spokojnie</option><option value="160" selected>Średnie tempo</option><option value="220">Mocno</option>
+      <div id="ride"><span></span><div class="pick"><select id="pace" aria-label="Tempo jazdy" data-en-label="Riding pace">
+        <option value="110" data-en="Easy pace">Spokojnie</option><option value="160" selected data-en="Medium pace">Średnie tempo</option><option value="220" data-en="Hard pace">Mocno</option>
       </select><svg class="i" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></div></div>
       <h2 id="title">Odcinki</h2>
       <ol id="rows"></ol>
-      <p id="hint">Dotknij mapy, żeby dodać punkt po drodze. Punkty na mapie możesz przeciągać.</p>
+      <p id="hint" data-en="Tap the map to add a stop. You can drag the points on the map.">Dotknij mapy, żeby dodać punkt po drodze. Punkty na mapie możesz przeciągać.</p>
+      <button class="back lang"></button>
     </div>
   </section>
 </main>
@@ -242,6 +246,16 @@ h2{margin:14px 0 4px;font-size:17px;font-weight:700}
 {
 const $ = id => document.getElementById(id);
 const DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+// Język: wybrany przyciskiem, a za pierwszym razem polski, jeśli jest wśród języków przeglądarki
+let LANG = '';
+try { LANG = localStorage.getItem('podjazdy-jezyk'); } catch {}
+if (LANG !== 'pl' && LANG !== 'en') LANG = (navigator.languages ?? [navigator.language]).some(l => /^pl/i.test(l)) ? 'pl' : 'en';
+const EN = LANG === 'en', tx = (pl, en) => EN ? en : pl;
+document.documentElement.lang = LANG;
+if (EN) for (const el of document.querySelectorAll('[data-en],[data-en-label]')) {
+  if (el.dataset.en) el.textContent = el.dataset.en;
+  if (el.dataset.enLabel) el.setAttribute('aria-label', el.dataset.enLabel);
+}
 const STEP = 10;         // co ile metrów próbkujemy wysokość
 const SMOOTH = 100;      // promień wygładzania [m], dobrany na znanych podjazdach
 const MAX_LEG = 100, MAX_TRIP = 300;       // limity w linii prostej [km]: między punktami i dla całej trasy
@@ -250,7 +264,7 @@ const SIZES = [100, 200, 500, 1000];
 // Progi nachylenia [%]: jasny = łagodnie, ciemny = stromo. Zjazd jest niebieskoszary.
 const BINS = [[-1, '#a3b5c6'], [3, '#ffe08a'], [6, '#ffb74a'], [9, '#ff7f3f'], [12, '#dc2f35'], [15, '#a81450'], [Infinity, '#6f1660']];
 // Rodzaje nawierzchni; ostatni to brak informacji w OpenStreetMap
-const WAYS = ['Asfalt, kostka', 'Bruk', 'Szuter, grunt', 'Brak danych'];
+const WAYS = tx(['Asfalt, kostka', 'Bruk', 'Szuter, grunt', 'Brak danych'], ['Asphalt, paving', 'Cobbles', 'Gravel, dirt', 'No data']);
 function wayKind(tags) {
   const surface = / surface=([\w:]+)/.exec(' ' + tags)?.[1], grade = /tracktype=grade(\d)/.exec(tags)?.[1];
   if (!surface) return grade ? (grade === '1' ? 0 : 2) : 3;
@@ -258,7 +272,7 @@ function wayKind(tags) {
 }
 const color = g => BINS.find(b => g < b[0])[1];
 const on = g => g < 9 ? '#111418' : '#fff';      // kolor tekstu na tle odcinka
-const num = (v, d = 0) => v.toLocaleString('pl-PL', {minimumFractionDigits: d, maximumFractionDigits: d}).replace(/^-(?=[0,]*$)/, '').replace('-', '−');
+const num = (v, d = 0) => v.toLocaleString(tx('pl-PL', 'en-GB'), {minimumFractionDigits: d, maximumFractionDigits: d}).replace(/^-(?=[0.,]*$)/, '').replace('-', '−');
 const pct = g => num(g, 1) + '%';
 const icon = d => `<svg class="i" viewBox="0 0 24 24"><path d="${d}"/></svg>`;
 
@@ -358,7 +372,7 @@ function climbs({e, step}) {
 }
 
 /* ---------- mapa ---------- */
-const HERE = 'Punkt na mapie';
+const HERE = tx('Punkt na mapie', 'Point on the map');
 const stops = [];             // punkty trasy po kolei: {pin, name, row, input, badge}; pierwszy to start, ostatni to koniec
 // trip = cała trasa, climb = to, co pokazuje panel: cała trasa albo jeden z jej podjazdów
 let trip = null, climb = null, segLen = 100, ctl = null;
@@ -381,19 +395,22 @@ function readHash(hash) {
 function makeHash() {
   const set = stops.filter(s => s.pin), profile = $('profile').value;
   if (!stops[0].pin) return '';
-  return '#' + set.map(s => { const p = s.pin.getLngLat(); return p.lat.toFixed(5) + ',' + p.lng.toFixed(5) + (s.name === HERE ? '' : ',' + (s.auto ? '~' : '') + encodeURIComponent(s.name)); }).concat(profile === PROFILES[0] ? [] : profile).join(';');
+  return '#' + set.map(s => { const p = s.pin.getLngLat(); return p.lat.toFixed(5) + ',' + p.lng.toFixed(5) + (s.name === HERE ? '' : ',' + (s.auto ? '~' : '') + (s.auto && s.name === ME ? '@' : encodeURIComponent(s.name))); }).concat(profile === PROFILES[0] ? [] : profile).join(';');
 }
 const map = new maplibregl.Map({container: 'map', style: styleUrl(), center: [19.6, 50.2], zoom: 6.5, maxPitch: 0, dragRotate: false,
-  locale: {'NavigationControl.ZoomIn': 'Przybliż', 'NavigationControl.ZoomOut': 'Oddal', 'GeolocateControl.FindMyLocation': 'Moja lokalizacja'}});
+  locale: EN ? {} : {'NavigationControl.ZoomIn': 'Przybliż', 'NavigationControl.ZoomOut': 'Oddal', 'GeolocateControl.FindMyLocation': 'Moja lokalizacja'}});
 map.touchZoomRotate.disableRotation();
 map.addControl(new maplibregl.GeolocateControl({}), 'bottom-right');
 if (matchMedia('(pointer: fine)').matches) map.addControl(new maplibregl.NavigationControl({showCompass: false}), 'bottom-right');
 map.addControl(new maplibregl.ScaleControl({maxWidth: 80}), 'bottom-left');
 const dot = new maplibregl.Marker({element: Object.assign(document.createElement('div'), {className: 'dot'})});
 map.on('style.load', () => {
+  // Angielskie nazwy wsi miewają dopisany region („Zachełmie, Lower Silesian Voivodeship”), więc zostawiamy tekst do przecinka
+  const name = ['coalesce', ['get', 'name:' + LANG], ['get', 'name']], comma = ['index-of', ', ', ['var', 'n']];
+  const title = EN ? ['let', 'n', ['to-string', name], ['case', ['>', comma, 0], ['slice', ['var', 'n'], 0, comma], ['var', 'n']]] : name;
   const {layers} = map.getStyle(), before = layers.find(l => l.type === 'line')?.id;
   for (const l of layers)
-    if (/name[_:]/.test(JSON.stringify(l.layout?.['text-field'] ?? ''))) map.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:pl'], ['get', 'name']]);
+    if (/name[_:]/.test(JSON.stringify(l.layout?.['text-field'] ?? ''))) map.setLayoutProperty(l.id, 'text-field', title);
   map.addSource('dem', {type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 13,
     attribution: '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a> <a href="https://brouter.de">BRouter</a> <a href="https://open-meteo.com">Open-Meteo</a> <a href="https://www.geonames.org">GeoNames</a> <a href="https://photon.komoot.io">Photon</a>'});
   map.addLayer({id: 'hills', type: 'hillshade', source: 'dem', paint: {'hillshade-exaggeration': .35}}, before);
@@ -410,7 +427,7 @@ map.on('style.load', () => {
 dark.onchange = () => map.setStyle(styleUrl(), {diff: false});
 function makeStop(at) {
   const s = {pin: null, name: '', row: Object.assign(document.createElement('div'), {className: 'field'})};
-  s.row.innerHTML = `<button class="grip" aria-label="Zmień kolejność"><span class="pt"></span></button><input role="combobox" aria-expanded="false" aria-controls="list" aria-autocomplete="list" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><button class="x">${icon('M6 6l12 12M18 6L6 18')}</button>`;
+  s.row.innerHTML = `<button class="grip" aria-label="${tx('Zmień kolejność', 'Reorder')}"><span class="pt"></span></button><input role="combobox" aria-expanded="false" aria-controls="list" aria-autocomplete="list" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><button class="x">${icon('M6 6l12 12M18 6L6 18')}</button>`;
   [s.grip, s.input, s.x] = s.row.children;
   s.badge = s.grip.firstChild;
   $('stops').insertBefore(s.row, stops[at]?.row ?? null);
@@ -432,13 +449,13 @@ function label() {
   const last = stops.length - 1;
   loop = isLoop();
   stops.forEach((s, i) => {
-    const via = i > 0 && i < last, what = via ? 'Punkt po drodze' : i ? 'Koniec' : 'Start', text = via ? i : i ? 'B' : 'A';
+    const via = i > 0 && i < last, what = via ? tx('Punkt po drodze', 'Stop') : i ? tx('Koniec', 'End') : 'Start', text = via ? i : i ? 'B' : 'A';
     s.badge.textContent = text;
     s.badge.className = i ? 'pt' : 'pt a';
     s.row.className = 'field' + (via ? ' via' : '') + (s.pin ? ' on' : '') + (s.row.classList.contains('lift') ? ' lift' : '');
     s.input.placeholder = what;
     s.input.setAttribute('aria-label', via ? what + ' ' + i : what);
-    s.x.setAttribute('aria-label', (via ? 'Usuń punkt ' + i : i ? 'Usuń koniec' : 'Usuń start'));
+    s.x.setAttribute('aria-label', (via ? tx('Usuń punkt ', 'Remove stop ') + i : i ? tx('Usuń koniec', 'Remove end') : tx('Usuń start', 'Remove start')));
     s.grip.disabled = last < 2;
     if (!s.pin) return;
     const el = s.pin.getElement();
@@ -452,8 +469,8 @@ function label() {
   $('swap').disabled = $('add').disabled = !ready;
   if (last >= MAX_STOPS - 1) $('add').disabled = true;
   if (ready && last > 0) {
-    $('brief').children[1].textContent = loop ? 'Pętla: ' + stops[0].name : stops[0].name + ' → ' + stops[last].name;
-    $('brief').children[2].textContent = last - 1 + ' po drodze';
+    $('brief').children[1].textContent = loop ? tx('Pętla: ', 'Loop: ') + stops[0].name : stops[0].name + ' → ' + stops[last].name;
+    $('brief').children[2].textContent = last - 1 + tx(' po drodze', last === 2 ? ' stop' : ' stops');
   }
 }
 // auto = nazwa pobliskiej miejscowości nadana przez aplikację, a nie wybrana przez człowieka
@@ -462,7 +479,7 @@ function placeNear(lngLat) {
   const at = maplibregl.LngLat.convert(lngLat).toArray(), id = Object.entries(map.getStyle()?.sources ?? {}).find(([k, v]) => v.type === 'vector' && k !== 'spots')?.[0];
   if (!id) return '';
   const reach = {city: 3000, town: 2000, village: 1500, hamlet: 1000, suburb: 1500, quarter: 1000, neighbourhood: 700};
-  return map.querySourceFeatures(id, {sourceLayer: 'place'}).map(({properties: p, geometry: g}) => ({name: p['name:pl'] || p.name, d: g.type === 'Point' ? dist(g.coordinates, at) / (reach[p.class] ?? 0) : Infinity}))
+  return map.querySourceFeatures(id, {sourceLayer: 'place'}).map(({properties: p, geometry: g}) => ({name: (p['name:' + LANG] || p.name)?.split(', ')[0], d: g.type === 'Point' ? dist(g.coordinates, at) / (reach[p.class] ?? 0) : Infinity}))
     .filter(p => p.name && p.d < 1).sort((a, b) => a.d - b.d)[0]?.name ?? '';
 }
 function pin(s, lngLat, text, auto = false) {
@@ -490,7 +507,7 @@ function clear(s) {
 function remove(s) {
   const before = makeHash(), name = s.name, was = s.pin && stops.length > 2;
   clear(s);
-  if (was) tell('Usunięto: ' + name, before);
+  if (was) tell(tx('Usunięto: ', 'Removed: ') + name, before);
   update();
 }
 function shift(s, to) {
@@ -571,7 +588,7 @@ function inView(pts) {
 }
 
 /* ---------- wysokie punkty dostępne drogą (kafelki punkty/ z tools/punkty.py) ---------- */
-const KINDS = {przelecz: ['Przełęcz', 'M4 8c5 0 5 9 8 9s3-9 8-9'], szczyt: ['Szczyt', 'M4 18l8-12 8 12z'], koniec: ['Koniec drogi', 'M12 19V7M6 7h12'], droga: ['Najwyższy punkt drogi', 'M5 15l7-7 7 7']};
+const KINDS = {przelecz: [tx('Przełęcz', 'Pass'), 'M4 8c5 0 5 9 8 9s3-9 8-9'], szczyt: [tx('Szczyt', 'Summit'), 'M4 18l8-12 8 12z'], koniec: [tx('Koniec drogi', 'Road end'), 'M12 19V7M6 7h12'], droga: [tx('Najwyższy punkt drogi', 'High point of the road'), 'M5 15l7-7 7 7']};
 function spotIcon(path) {
   const c = document.createElement('canvas'), g = c.getContext('2d'), k = 3;
   c.width = c.height = 28 * k;
@@ -592,7 +609,7 @@ function addSpots() {
     layout: {
       'icon-image': ['get', 'kind'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 6, .65, 11, 1], 'icon-padding': 3,
       'symbol-sort-key': ['-', ['case', ['==', ['get', 'kind'], 'przelecz'], -300, 0], ['get', 'climb']],
-      'text-field': ['step', ['zoom'], '', 9, ['concat', ['get', 'name'], '\n', ['to-string', ['get', 'h']], ' m']],
+      'text-field': ['step', ['zoom'], '', 9, ['concat', EN ? ['coalesce', ['get', 'en'], ['get', 'name']] : ['get', 'name'], '\n', ['to-string', ['get', 'h']], ' m']],
       'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-optional': true, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 1.3, 'text-justify': 'auto', 'text-max-width': 9
     },
     paint: {'text-color': dark.matches ? '#c9f2ee' : '#07504c', 'text-halo-color': dark.matches ? '#171b26' : '#fff', 'text-halo-width': 1.6}
@@ -607,6 +624,7 @@ function dimSpots() {
   map.setPaintProperty('spots', 'icon-opacity', quiet ? .5 : 1);
 }
 let bubble = null;
+const spotName = f => EN && f.properties.en || f.properties.name;
 function openSpot({x, y}) {
   const wasOpen = bubble?.isOpen();       // dotknięcie obok dymka tylko go zamyka
   bubble?.remove();
@@ -614,8 +632,8 @@ function openSpot({x, y}) {
   const near = map.queryRenderedFeatures([[x - 12, y - 12], [x + 12, y + 12]], {layers: ['spots']});
   if (!near.length) return wasOpen;
   const off = f => { const p = map.project(f.geometry.coordinates); return Math.hypot(p.x - x, p.y - y); };
-  const f = near.sort((a, b) => off(a) - off(b))[0], {h, kind, name} = f.properties;
-  openBubble(f.geometry.coordinates, name || KINDS[kind][0], (name ? KINDS[kind][0] + ' · ' : '') + num(h) + ' m n.p.m.');
+  const f = near.sort((a, b) => off(a) - off(b))[0], {h, kind} = f.properties, name = spotName(f);
+  openBubble(f.geometry.coordinates, name || KINDS[kind][0], (name ? KINDS[kind][0] + ' · ' : '') + num(h) + tx(' m n.p.m.', ' m above sea level'));
   return true;
 }
 function openBubble(at, title, note, auto = false) {
@@ -627,16 +645,16 @@ function openBubble(at, title, note, auto = false) {
   };
   const ready = stops[0].pin && stops.at(-1).pin, empty = stops.slice(1, -1).find(s => !s.pin);
   showBubble(at, title, note, ready && (empty || stops.length < MAX_STOPS) &&
-    ['Dodaj po drodze', () => empty ? (fill(empty, at, named), update()) : addVia(at, named)], [set(0), set(-1)]);
+    [tx('Dodaj po drodze', 'Add as a stop'), () => empty ? (fill(empty, at, named), update()) : addVia(at, named)], [set(0), set(-1)]);
 }
 function openPin(s) {
-  showBubble(s.pin.getLngLat(), s.name, s.name === HERE ? '' : s.pin.getElement().title, ['Usuń punkt', () => remove(s)]);
+  showBubble(s.pin.getLngLat(), s.name, s.name === HERE ? '' : s.pin.getElement().title, [tx('Usuń punkt', 'Remove'), () => remove(s)]);
 }
 // main = [napis, działanie] dużego przycisku, ends = działania przycisków Start i Koniec
 function showBubble(at, title, note, main, ends) {
   bubble?.remove();
   const box = Object.assign(document.createElement('div'), {className: 'spot'});
-  box.innerHTML = '<strong></strong><small></small>' + (main ? '<button class="wide"></button>' : '') + (ends ? '<div><button><span class="pt a">A</span>Start</button><button><span class="pt">B</span>Koniec</button></div>' : '');
+  box.innerHTML = '<strong></strong><small></small>' + (main ? '<button class="wide"></button>' : '') + (ends ? '<div><button><span class="pt a">A</span>Start</button><button><span class="pt">B</span>' + tx('Koniec', 'End') + '</button></div>' : '');
   box.children[0].textContent = title;
   box.children[1].textContent = note;
   if (main) box.querySelector('.wide').textContent = main[0];
@@ -662,7 +680,7 @@ function say(t, cls = '', action) {
 // Krótka informacja, która sama znika; undo = adres trasy, do której można wrócić
 let note = null, noteTimer = 0, lastGood = '';        // lastGood = adres ostatniej policzonej trasy
 function tell(text, undo) {
-  note = {text, at: makeHash(), action: undo && ['Cofnij', () => { note = null; load(undo); }]};
+  note = {text, at: makeHash(), action: undo && [tx('Cofnij', 'Undo'), () => { note = null; load(undo); }]};
   clearTimeout(noteTimer);
   noteTimer = setTimeout(() => { note = null; if (!$('msg').matches('.busy,.err')) remind(); }, undo ? 8000 : 3000);
   remind();
@@ -671,7 +689,7 @@ function remind() {
   const first = stops[0].pin, last = stops.at(-1).pin;
   if (note && note.at !== makeHash()) note = null;          // trasa już się zmieniła
   if (note) return say(note.text, '', note.action);
-  say(!first && !last ? 'Wpisz start i koniec albo dotknij mapy' : !last ? 'Teraz wskaż koniec' : !first ? 'Teraz wskaż start' : stops.some(s => !s.pin) ? 'Wpisz punkt po drodze albo dotknij mapy' : '');
+  say(!first && !last ? tx('Wpisz start i koniec albo dotknij mapy', 'Enter start and end or tap the map') : !last ? tx('Teraz wskaż koniec', 'Now choose the end') : !first ? tx('Teraz wskaż start', 'Now choose the start') : stops.some(s => !s.pin) ? tx('Wpisz punkt po drodze albo dotknij mapy', 'Enter a stop or tap the map') : '');
 }
 const lineOf = (v, len, c) => split(v, len).map(s => ({type: 'Feature', properties: {c: c ?? color(s.g)},
   geometry: {type: 'LineString', coordinates: v.pts.slice(s.a, s.b + 1).map(p => p.slice(0, 2))}}));
@@ -723,20 +741,20 @@ async function route(from, to, signal, retries = 2) {
     ({status, text} = await get('https://brouter.de/brouter', {lonlats: q, profile: $('profile').value, alternativeidx: 0, format: 'geojson',
       ...($('profile').value === 'shortest' && {'profile:processUnusedTags': 1})}, signal, 20000));
   } catch {
-    throw Object.assign(new Error('Serwer tras nie odpowiada.'), {again: true});     // przerwane zapytania pomija update()
+    throw Object.assign(new Error(tx('Serwer tras nie odpowiada.', 'The route server is not responding.')), {again: true});     // przerwane zapytania pomija update()
   }
   if (/killed|watchdog/.test(text) || status >= 500 || status === 429) {   // serwer przeciążony
-    if (!retries) throw Object.assign(new Error('Serwer tras jest przeciążony.'), {again: true});
+    if (!retries) throw Object.assign(new Error(tx('Serwer tras jest przeciążony.', 'The route server is overloaded.')), {again: true});
     await new Promise(ok => setTimeout(ok, 1500));
     signal.throwIfAborted();
     return route(from, to, signal, retries - 1);
   }
   let line, info;
   try { ({geometry: {coordinates: line}, properties: info} = JSON.parse(text).features[0]); }
-  catch { throw new Error(/not mapped|position/.test(text) ? 'Brak drogi w pobliżu jednego z punktów. Przesuń go bliżej drogi.' : 'Nie udało się wyznaczyć trasy między tymi punktami.'); }
+  catch { throw new Error(/not mapped|position/.test(text) ? tx('Brak drogi w pobliżu jednego z punktów. Przesuń go bliżej drogi.', 'There is no road near one of the points. Move it closer to a road.') : tx('Nie udało się wyznaczyć trasy między tymi punktami.', 'No route found between these points.')); }
   // Pojedyncze punkty mogą nie mieć wysokości: bierzemy najbliższą znaną
   const known = line.filter(p => Number.isFinite(p[2]));
-  if (!known.length) throw new Error('Brak danych o wysokości dla tej trasy.');
+  if (!known.length) throw new Error(tx('Brak danych o wysokości dla tej trasy.', 'No elevation data for this route.'));
   let last = known[0][2];
   // Każdy wiersz opisu trasy podaje cechy drogi od poprzedniego wiersza do swojego punktu
   const rows = (info.messages ?? []).slice(1), kinds = [];
@@ -770,18 +788,18 @@ async function update(fresh) {
     if (stops.length < 3) makeStop(1);
     return remind();
   }
-  say('Liczę trasę…', 'busy');
+  say(tx('Liczę trasę…', 'Finding the route…'), 'busy');
   try {
     const gaps = ll.slice(1).map((p, i) => dist(ll[i].toArray(), p.toArray()) / 1000);
-    if (gaps.some(g => g > MAX_LEG)) throw new Error(`Między kolejnymi punktami może być najwyżej ${MAX_LEG} km w linii prostej.`);
-    if (gaps.reduce((a, b) => a + b) > MAX_TRIP) throw new Error(`Trasa jest za długa (limit ${MAX_TRIP} km w linii prostej).`);
+    if (gaps.some(g => g > MAX_LEG)) throw new Error(tx(`Między kolejnymi punktami może być najwyżej ${MAX_LEG} km w linii prostej.`, `Points can be at most ${MAX_LEG} km apart in a straight line.`));
+    if (gaps.reduce((a, b) => a + b) > MAX_TRIP) throw new Error(tx(`Trasa jest za długa (limit ${MAX_TRIP} km w linii prostej).`, `The route is too long (limit ${MAX_TRIP} km in a straight line).`));
     // najwyżej trzy zapytania naraz, żeby nie obciążać publicznego serwera
     const parts = [];
     let next = 0;
     await Promise.all([0, 1, 2].map(async () => { while (next < gaps.length) { const i = next++; parts[i] = gaps[i] < .02 ? {line: [], kinds: []} : await leg(ll[i], ll[i + 1], mine.signal); } }));
     if (mine.signal.aborted) return;
     const line = parts.flatMap(p => p.line), s = line.length > 1 ? resample(line) : {total: 0};
-    if (s.total < 100) throw new Error('Trasa jest krótsza niż 100 m. Rozsuń punkty.');
+    if (s.total < 100) throw new Error(tx('Trasa jest krótsza niż 100 m. Rozsuń punkty.', 'The route is shorter than 100 m. Move the points apart.'));
     const e = smooth(s.pts.map(p => p[2]), s.step), up = ascent(e), down = ascent([...e].reverse());
     // cuts[i] = na którym metrze trasy leży punkt i
     // runs = odcinki tej samej nawierzchni: {from, to, k} w metrach trasy
@@ -810,7 +828,7 @@ async function update(fresh) {
     if (mine.signal.aborted) return;
     show(null);
     const here = makeHash(), good = lastGood;
-    say(err.message, 'err', err.again ? ['Ponów', () => update()] : good && good !== here ? ['Cofnij', () => load(good)] : undefined);
+    say(err.message, 'err', err.again ? [tx('Ponów', 'Retry'), () => update()] : good && good !== here ? [tx('Cofnij', 'Undo'), () => load(good)] : undefined);
   }
 }
 $('profile').onchange = () => stops[0].pin && stops.at(-1).pin && update();
@@ -843,20 +861,20 @@ function closeList() {
 function quick(s) {
   const first = stops[0], last = stops.at(-1);
   found = [];
-  if (s === last && first.pin) found.push({name: 'Wróć na start', area: 'Pętla: ' + first.name, path: 'M9 7L4 12l5 5M4 12h11a5 5 0 0 0 0-10h-2', run: () => { pin(last, first.pin.getLngLat(), first.name, first.auto); update(); }});
+  if (s === last && first.pin) found.push({name: tx('Wróć na start', 'Back to start'), area: tx('Pętla: ', 'Loop: ') + first.name, path: 'M9 7L4 12l5 5M4 12h11a5 5 0 0 0 0-10h-2', run: () => { pin(last, first.pin.getLngLat(), first.name, first.auto); update(); }});
   if ((s === first || s === last) && navigator.geolocation) found.push({name: ME, path: 'M12 2v4M12 18v4M2 12h4M18 12h4M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z', run: () => locate(s)});
   if (found.length) { showList(s); mark(s.input, -1); }
 }
-const ME = 'Moja lokalizacja';
+const ME = tx('Moja lokalizacja', 'My location');
 function locate(s) {
-  say('Szukam lokalizacji…', 'busy');
+  say(tx('Szukam lokalizacji…', 'Finding your location…'), 'busy');
   navigator.geolocation.getCurrentPosition(({coords}) => {
     const at = {lat: coords.latitude, lng: coords.longitude};
     if (!stops.includes(s)) return;
     pin(s, at, ME, true);
     if (!stops[0].pin || !stops.at(-1).pin) map.jumpTo({center: at, zoom: 12});
     update(true);
-  }, err => { remind(); tell(err.code === 1 ? 'Brak zgody na lokalizację. Włącz ją w ustawieniach przeglądarki.' : 'Nie udało się ustalić lokalizacji.'); }, {enableHighAccuracy: true, timeout: 12000, maximumAge: 60000});
+  }, err => { remind(); tell(err.code === 1 ? tx('Brak zgody na lokalizację. Włącz ją w ustawieniach przeglądarki.', 'Location access is blocked. Allow it in your browser settings.') : tx('Nie udało się ustalić lokalizacji.', 'Could not find your location.')); }, {enableHighAccuracy: true, timeout: 12000, maximumAge: 60000});
 }
 function showList(s, note) {
   const field = s.input;
@@ -888,7 +906,7 @@ async function getJson(url, params, signal, ms) {
 const areaOf = (name, parts) => parts.filter((v, i) => v && v !== name && parts.indexOf(v) === i).join(', ');
 // Miejscowości, przełęcze i szczyty. Nie zna położenia mapy, więc sami układamy wyniki od najbliższych drugiemu punktowi
 async function openMeteo(q, other, signal) {
-  const d = await getJson('https://geocoding-api.open-meteo.com/v1/search', {name: q, count: other ? 30 : 6, language: 'pl', format: 'json'}, signal, 6000);
+  const d = await getJson('https://geocoding-api.open-meteo.com/v1/search', {name: q, count: other ? 30 : 6, language: LANG, format: 'json'}, signal, 6000);
   const all = (d.results ?? []).map(p => ({name: p.name, area: areaOf(p.name, [p.admin3, p.admin1?.replace(/^województwo /i, ''), p.country]), top: /^(PASS|MT|PK|HLL)/.test(p.feature_code), lngLat: [p.longitude, p.latitude]}));
   if (other) all.sort((a, b) => dist(a.lngLat, other.toArray()) - dist(b.lngLat, other.toArray()));
   return all.slice(0, 6);
@@ -896,10 +914,10 @@ async function openMeteo(q, other, signal) {
 // Zapas dla ulic i drobnych miejsc. Publiczny serwer miewa awarie, stąd krótki limit czasu
 async function photon(q, other, signal) {
   const c = other ?? map.getCenter();
-  const d = await getJson('https://photon.komoot.io/api/', {q, limit: 6, lat: c.lat.toFixed(3), lon: c.lng.toFixed(3), zoom: other ? 11 : Math.round(map.getZoom())}, signal, 3000);
+  const d = await getJson('https://photon.komoot.io/api/', {q, limit: 6, ...(EN && {lang: 'en'}), lat: c.lat.toFixed(3), lon: c.lng.toFixed(3), zoom: other ? 11 : Math.round(map.getZoom())}, signal, 3000);
   return d.features.map(f => {
     const p = f.properties, street = [p.street, p.housenumber].filter(Boolean).join(' ');
-    const name = p.name || street || p.city || p.county || 'Miejsce bez nazwy';
+    const name = p.name || street || p.city || p.county || tx('Miejsce bez nazwy', 'Unnamed place');
     return {name, area: areaOf(name, [street, p.district, p.city, p.county, p.state, p.country]), top: /^(peak|saddle|mountain_pass)$/.test(p.osm_value), lngLat: f.geometry.coordinates};
   });
 }
@@ -913,7 +931,7 @@ async function search(s) {
     if (res.length) break;
   }
   found = res;
-  showList(s, found.length ? '' : answered ? 'Nic nie znaleziono. Możesz kliknąć punkt na mapie.' : 'Wyszukiwarka nie odpowiada. Możesz kliknąć punkt na mapie.');
+  showList(s, found.length ? '' : answered ? tx('Nic nie znaleziono. Możesz kliknąć punkt na mapie.', 'Nothing found. You can tap a point on the map.') : tx('Wyszukiwarka nie odpowiada. Możesz kliknąć punkt na mapie.', 'Search is not responding. You can tap a point on the map.'));
 }
 function choose(s, i) {
   const p = found[i];
@@ -955,7 +973,7 @@ function routeName() {
   const named = stops.filter(s => !plain(s)).map(s => s.name), tops = climbs(trip).sort((a, b) => b.dh - a.dh).map(c => topName(c.b)).filter(Boolean);
   const ends = [stops[0].name, stops.at(-1).name];
   if (!plain(stops[0]) && !plain(stops.at(-1))) return ends[0] === ends[1] ? ends[0] + (stops[1].name !== HERE && stops.length > 2 ? ' – ' + stops[1].name : '') + ' – ' + ends[0] : ends.join(' – ');
-  return tops[0] ?? named[0] ?? 'Trasa ' + num(trip.total / 1000, 1) + ' km';
+  return tops[0] ?? named[0] ?? tx('Trasa ', 'Route ') + num(trip.total / 1000, 1) + ' km';
 }
 function gpx(title) {
   const safe = t => t.replace(/[&<>"]/g, c => `&#${c.charCodeAt()};`), at = p => `lat="${p[1].toFixed(6)}" lon="${p[0].toFixed(6)}"`;
@@ -965,7 +983,7 @@ function gpx(title) {
 }
 // Na telefonie otwiera systemowe udostępnianie (np. prosto do aplikacji licznika), a gdy go nie ma, pobiera plik
 $('gpx').onclick = async () => {
-  const title = routeName(), plain = title.replace(/ł/g, 'l').replace(/Ł/g, 'L').normalize('NFD').replace(/[^\w -]/g, '').trim().replace(/[ -]+/g, '-').toLowerCase() || 'trasa';
+  const title = routeName(), plain = title.replace(/ł/g, 'l').replace(/Ł/g, 'L').normalize('NFD').replace(/[^\w -]/g, '').trim().replace(/[ -]+/g, '-').toLowerCase() || tx('trasa', 'route');
   const file = new File([gpx(title)], plain + '.gpx', {type: 'application/gpx+xml'});
   if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({files: [file]})) {
     try { return await navigator.share({files: [file], title}); } catch (err) { if (err.name === 'AbortError') return; }
@@ -973,40 +991,40 @@ $('gpx').onclick = async () => {
   const a = Object.assign(document.createElement('a'), {href: URL.createObjectURL(file), download: file.name});
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-  tell('Pobrano plik ' + file.name);
+  tell(tx('Pobrano plik ', 'Downloaded ') + file.name);
 };
 $('share').onclick = async () => {
-  const url = location.href.replaceAll(',~' + encodeURIComponent(ME), '');      // u odbiorcy to nie byłaby jego lokalizacja
+  const url = location.href.replaceAll(',~@', '');      // u odbiorcy to nie byłaby jego lokalizacja
   if (navigator.share) {
     try { return await navigator.share({title: routeName(), url}); } catch (err) { if (err.name === 'AbortError') return; }
   }
-  try { await navigator.clipboard.writeText(url); tell('Skopiowano link do trasy'); }
-  catch { tell('Nie udało się skopiować. Skopiuj adres strony.'); }
+  try { await navigator.clipboard.writeText(url); tell(tx('Skopiowano link do trasy', 'Route link copied')); }
+  catch { tell(tx('Nie udało się skopiować. Skopiuj adres strony.', 'Could not copy. Copy the page address instead.')); }
 };
 const KEY = 'podjazdy-trasy';
-function saved() { try { return JSON.parse(localStorage.getItem(KEY)) ?? []; } catch { return []; } }
+function saved() { try { return JSON.parse((localStorage.getItem(KEY) ?? '[]').replaceAll(',~Moja%20lokalizacja', ',~@')); } catch { return []; } }
 function store(list) {
   try { localStorage.setItem(KEY, JSON.stringify(list)); return true; }
-  catch { tell('Przeglądarka nie pozwala zapisać trasy.'); return false; }
+  catch { tell(tx('Przeglądarka nie pozwala zapisać trasy.', 'Your browser does not allow saving routes.')); return false; }
 }
 function listSaved() {
   const list = saved(), here = makeHash(), empty = stops.every(s => !s.pin);
   $('saved').hidden = !empty || !list.length;
-  $('openSaved').children[1].textContent = `Zapisane trasy (${list.length})`;
+  $('openSaved').children[1].textContent = tx('Zapisane trasy', 'Saved routes') + ` (${list.length})`;
   const on = list.some(r => r.hash === here);
   $('save').setAttribute('aria-pressed', on);
-  $('save').lastElementChild.textContent = on ? 'Zapisana' : 'Zapisz';
+  $('save').lastElementChild.textContent = on ? tx('Zapisana', 'Saved') : tx('Zapisz', 'Save');
   $('routes').replaceChildren(...list.map(r => {
     const li = document.createElement('li');
-    li.innerHTML = `<button><span></span><small></small></button><button aria-label="Usuń z zapisanych">${icon('M6 6l12 12M18 6L6 18')}</button>`;
+    li.innerHTML = `<button><span></span><small></small></button><button aria-label="${tx('Usuń z zapisanych', 'Remove from saved')}">${icon('M6 6l12 12M18 6L6 18')}</button>`;
     const [go, x] = li.children;
     go.children[0].textContent = r.name;
-    go.children[1].textContent = `${num(r.km, 1)} km · ${num(r.up)} m w górę`;
+    go.children[1].textContent = `${num(r.km, 1)} km · ${num(r.up)} m ${tx('w górę', 'climbing')}`;
     go.onclick = () => load(r.hash);
     x.onclick = () => {
       if (!store(saved().filter(o => o.hash !== r.hash))) return;
-      tell('Usunięto: ' + r.name);
-      note.action = ['Cofnij', () => { note = null; store(list); listSaved(); remind(); }];
+      tell(tx('Usunięto: ', 'Removed: ') + r.name);
+      note.action = [tx('Cofnij', 'Undo'), () => { note = null; store(list); listSaved(); remind(); }];
       remind();
       listSaved();
     };
@@ -1022,19 +1040,20 @@ $('openSaved').onclick = () => {
 };
 $('save').onclick = () => {
   const hash = makeHash(), list = saved();
-  if (list.some(r => r.hash === hash)) { if (store(list.filter(r => r.hash !== hash))) tell('Usunięto z zapisanych'); }
+  if (list.some(r => r.hash === hash)) { if (store(list.filter(r => r.hash !== hash))) tell(tx('Usunięto z zapisanych', 'Removed from saved')); }
   else {
-    const name = window.prompt('Nazwa trasy', routeName());
+    const name = window.prompt(tx('Nazwa trasy', 'Route name'), routeName());
     if (name === null) return;
-    if (store([{hash, name: name.trim() || routeName(), km: trip.total / 1000, up: trip.up}, ...list])) tell('Zapisano na tym urządzeniu');
+    if (store([{hash, name: name.trim() || routeName(), km: trip.total / 1000, up: trip.up}, ...list])) tell(tx('Zapisano na tym urządzeniu', 'Saved on this device'));
   }
   listSaved();
 };
-$('clear').onclick = () => { const before = makeHash(); load(''); tell('Trasa wyczyszczona', before); };
+$('clear').onclick = () => { const before = makeHash(); load(''); tell(tx('Trasa wyczyszczona', 'Route cleared'), before); };
 // Otwiera trasę z adresu: zapisaną, z linku albo cofniętą
 function load(hash) {
   note = null;
   const {points, profile} = readHash(hash);
+  for (const p of points) if (p.name === '~@') p.name = '~' + ME;
   while (stops.length) { const s = stops.pop(); s.pin?.remove(); s.row.remove(); }
   $('profile').value = profile;
   for (let i = 0; i < Math.max(2, points.length); i++) makeStop(i);
@@ -1043,12 +1062,28 @@ function load(hash) {
   setPeek(false);
   update(true);
 }
+// Zmiana języka wczytuje stronę od nowa, trasa zostaje w adresie
+const langCtrl = {onAdd() {
+  const box = Object.assign(document.createElement('div'), {className: 'maplibregl-ctrl maplibregl-ctrl-group lang-ctrl'});
+  box.innerHTML = '<button class="lang-btn"></button>';
+  return box;
+}, onRemove() {}};
+map.addControl(langCtrl, 'bottom-right');
+for (const b of document.querySelectorAll('.lang,.lang-btn')) {
+  b.textContent = b.matches('.lang') ? tx('English version', 'Wersja polska') : tx('EN', 'PL');
+  b.lang = tx('en', 'pl');
+  b.setAttribute('aria-label', tx('English version', 'Wersja polska'));
+  b.onclick = () => {
+    try { localStorage.setItem('podjazdy-jezyk', tx('en', 'pl')); } catch { return tell(tx('Przeglądarka nie pozwala zapisać wyboru języka.', 'Your browser does not allow saving the language.')); }
+    location.reload();
+  };
+}
 window.addEventListener('hashchange', () => load(location.hash));
 
 /* ---------- wysuwany panel ---------- */
 let peek = false;
 const sheetHeight = () => wide.matches ? 0 : !$('saved').hidden ? $('saved').offsetHeight + 12 : $('sheet').hidden ? 0 : peek ? $('head').offsetHeight : $('sheet').offsetHeight;
-function placeControls() { document.documentElement.style.setProperty('--sheet', sheetHeight() + 'px'); }
+function placeControls() { document.querySelector('.lang-ctrl')?.classList.toggle('off', !$('sheet').hidden); document.documentElement.style.setProperty('--sheet', sheetHeight() + 'px'); }
 function setPeek(v) {
   peek = v;
   $('sheet').classList.remove('drag');
@@ -1087,19 +1122,19 @@ function setPeek(v) {
 function render() {
   const {e, step, total} = climb, whole = overview(), dh = e.at(-1) - e[0], cat = category({dh, g: dh / total * 100});
   const unit = (v, u) => `${v}<small>${u}</small>`;
-  $('stats').innerHTML = [[unit(num(total / 1000, total < 1e4 ? 2 : 1), 'km'), 'długość'], ...(whole ? [[unit(num(trip.up), 'm'), 'w górę'], [unit(num(trip.down), 'm'), 'w dół']] :
-    [[unit(num(dh / total * 100, 1), '%'), 'średnio'], [unit(num(ascent(e)), 'm'), 'w górę' + (cat && ` · <b>${cat}</b>`)]])]
+  $('stats').innerHTML = [[unit(num(total / 1000, total < 1e4 ? 2 : 1), 'km'), tx('długość', 'distance')], ...(whole ? [[unit(num(trip.up), 'm'), tx('w górę', 'up')], [unit(num(trip.down), 'm'), tx('w dół', 'down')]] :
+    [[unit(num(dh / total * 100, 1), '%'), tx('średnio', 'average')], [unit(num(ascent(e)), 'm'), tx('w górę', 'up') + (cat && ` · <b>${cat}</b>`)]])]
     .map(([v, l]) => `<div><dt>${l}</dt><dd>${v}</dd></div>`).join('');
   $('max').innerHTML = [[100, '100 m'], [500, '500 m'], [1000, '1 km']].map(([len, l]) => {
     const s = total >= len * 1.5 && steepest(e, step, len);
-    return s ? `<div style="background:${color(s.g)};color:${on(s.g)}"><dt>maks. ${l}</dt><dd>${pct(s.g)}</dd></div>` : '';
+    return s ? `<div style="background:${color(s.g)};color:${on(s.g)}"><dt>${tx('maks.', 'max')} ${l}</dt><dd>${pct(s.g)}</dd></div>` : '';
   }).join('');
   $('segs').innerHTML = SIZES.filter((z, i) => !i || total >= z * 2).map(z =>
     `<label><input type="radio" name="seg" value="${z}" ${z === segLen ? 'checked' : ''}><span>${z < 1000 ? z + ' m' : '1 km'}</span></label>`).join('');
   $('segs').hidden = whole;
   $('back').hidden = climb === trip;
   $('acts').hidden = climb !== trip;
-  $('title').textContent = whole ? 'Podjazdy' : 'Odcinki';
+  $('title').textContent = whole ? tx('Podjazdy', 'Climbs') : tx('Odcinki', 'Sections');
   $('rows').className = whole ? 'climbs' : '';
   if (whole) listClimbs();
   showWays();
@@ -1111,26 +1146,26 @@ function showWays() {
   for (const w of trip.runs) sums[w.k] += Math.max(0, Math.min(w.to, from + total) - Math.max(w.from, from));
   const parts = sums.map((m, k) => ({m, k})).filter(w => w.m >= 10);
   $('ways').innerHTML = `<div class="bar" aria-hidden="true">${parts.map(w => `<i class="w${w.k}" style="flex:${w.m}"></i>`).join('')}</div>`
-    + `<ul aria-label="Nawierzchnia">${parts.map(w => `<li><i class="w${w.k}"></i>${WAYS[w.k]} ${parts.length > 1 ? num(w.m / 1000, w.m < 9950 ? 1 : 0) + ' km' : '100%'}</li>`).join('')}</ul>`
-    + (sums[1] + sums[2] >= 10 ? '<p>Białe kreski na mapie to bruk, szuter albo grunt.</p>' : '');
+    + `<ul aria-label="${tx('Nawierzchnia', 'Surface')}">${parts.map(w => `<li><i class="w${w.k}"></i>${WAYS[w.k]} ${parts.length > 1 ? num(w.m / 1000, w.m < 9950 ? 1 : 0) + ' km' : '100%'}</li>`).join('')}</ul>`
+    + (sums[1] + sums[2] >= 10 ? `<p>${tx('Białe kreski na mapie to bruk, szuter albo grunt.', 'White dashes on the map mark cobbles, gravel or dirt.')}</p>` : '');
   showTime();
 }
 function showTime() {
   const min = Math.round(rideTime(climb, +$('pace').value) / 60), h = Math.floor(min / 60);
-  $('ride').firstChild.textContent = 'Czas ok. ' + (h ? h + ' godz. ' : '') + (min % 60 || !h ? min % 60 + ' min' : '');
+  $('ride').firstChild.textContent = tx('Czas ok. ', 'About ') + (h ? h + tx(' godz. ', ' h ') : '') + (min % 60 || !h ? min % 60 + ' min' : '');
 }
 try { $('pace').value = localStorage.getItem('podjazdy-tempo') ?? '160'; } catch {}
 if (!$('pace').value) $('pace').value = '160';
 $('pace').onchange = () => { try { localStorage.setItem('podjazdy-tempo', $('pace').value); } catch {} showTime(); };
 // Progi kategorii jak w Stravie: długość [m] × nachylenie [%], czyli 100 × przewyższenie, przy co najmniej 3%
-const category = c => c.g < 3 ? '' : [[800, 'HC'], [640, 'kat. 1'], [320, 'kat. 2'], [160, 'kat. 3'], [80, 'kat. 4']].find(([m]) => c.dh >= m)?.[1] ?? '';
+const category = c => c.g < 3 ? '' : [[800, 'HC'], [640, tx('kat. 1', 'Cat 1')], [320, tx('kat. 2', 'Cat 2')], [160, tx('kat. 3', 'Cat 3')], [80, tx('kat. 4', 'Cat 4')]].find(([m]) => c.dh >= m)?.[1] ?? '';
 function listClimbs() {
   const all = climbs(trip);
   $('rows').innerHTML = all.map(c =>
-    `<li><button><span class="g" style="background:${color(c.g)};color:${on(c.g)}">${pct(c.g)}</span><strong></strong>${icon('M9 5l7 7-7 7')}<small>${[category(c) && `<b>${category(c)}</b>`, num(c.len / 1000, 1) + ' km', '+' + num(c.dh) + ' m', 'od ' + num(c.a * trip.step / 1000, 1) + ' km'].filter(Boolean).map(t => t.replaceAll(' ', '&nbsp;')).join(' · ')}</small></button></li>`).join('')
-    || '<li class="none">Na tej trasie nie ma podjazdu, który ma co najmniej 50 m przewyższenia i średnio 3%.</li>';
+    `<li><button><span class="g" style="background:${color(c.g)};color:${on(c.g)}">${pct(c.g)}</span><strong></strong>${icon('M9 5l7 7-7 7')}<small>${[category(c) && `<b>${category(c)}</b>`, num(c.len / 1000, 1) + ' km', '+' + num(c.dh) + ' m', tx('od ', 'at ') + num(c.a * trip.step / 1000, 1) + ' km'].filter(Boolean).map(t => t.replaceAll(' ', '&nbsp;')).join(' · ')}</small></button></li>`).join('')
+    || `<li class="none">${tx('Na tej trasie nie ma podjazdu, który ma co najmniej 50 m przewyższenia i średnio 3%.', 'This route has no climb with at least 50 m of gain and a 3% average.')}</li>`;
   $('rows').querySelectorAll('button').forEach((b, i) => { b.onclick = () => openClimb(all[i]); });
-  const name = () => $('rows').querySelectorAll('strong').forEach((el, i) => { el.textContent = topName(all[i].b) || 'Podjazd ' + (i + 1); });
+  const name = () => $('rows').querySelectorAll('strong').forEach((el, i) => { el.textContent = topName(all[i].b) || tx('Podjazd ', 'Climb ') + (i + 1); });
   name();
   map.once('idle', () => { if (climb && overview()) name(); });       // zielone punkty mogą się jeszcze wczytywać
 }
@@ -1139,7 +1174,8 @@ function topName(i) {
   const set = stops.filter(s => s.pin), own = set.find((s, k) => s.name !== HERE && !s.auto && Math.abs(trip.cuts[k] - i * trip.step) < 400);
   if (own) return own.name;
   if (!map.getSource('spots')) return '';
-  const near = map.querySourceFeatures('spots', {sourceLayer: 'punkty'}).filter(f => f.properties.name).map(({properties: {kind, name}, geometry}) => {
+  const near = map.querySourceFeatures('spots', {sourceLayer: 'punkty'}).filter(f => f.properties.name).map(f => {
+    const {properties: {kind}, geometry} = f, name = spotName(f);
     const main = kind === 'przelecz' || kind === 'szczyt';
     return {name, d: dist(geometry.coordinates, trip.pts[i]) + (main ? 0 : 500), max: main ? 500 : 800};
   }).filter(f => f.d < f.max);
@@ -1184,7 +1220,7 @@ function draw() {
   }
   out += `<g id="cross" visibility="hidden"><line y1="${T - 6}" y2="${H - B}"/><circle r="6"/></g>`;
   $('svg').innerHTML = out;
-  $('svg').setAttribute('aria-label', `Profil wysokości: ${num(total / 1000, 1)} km, od ${num(e[0])} do ${num(e.at(-1))} m`);
+  $('svg').setAttribute('aria-label', tx('Profil wysokości: ', 'Elevation profile: ') + `${num(total / 1000, 1)} km, ${num(e[0])} → ${num(e.at(-1))} m`);
   const top = Math.max(...segs.map(s => Math.abs(s.g)), 1);
   if (!overview()) $('rows').innerHTML = segs.map(s =>
     `<li><span>${num(s.from / 1000, 1)}–${num(s.to / 1000, 1)} km</span><span><i style="width:${Math.abs(s.g) / top * 100}%;background:${color(s.g)}"></i></span><span><b>${pct(s.g)}</b></span><span>${s.dh >= .5 ? '+' : ''}${num(s.dh)} m</span></li>`).join('');

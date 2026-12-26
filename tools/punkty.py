@@ -101,7 +101,9 @@ def lines(g):
     return [g['coordinates']] if g['type'] == 'LineString' else g['coordinates'] if g['type'] == 'MultiLineString' else []
 CYRILLIC = dict(zip('абвгґдеєжзиіїйклмнопрстуфхцчшщъыьэюяёјљњћђџѓќѕ', 'a b w g g d e je ż z i i ji j k l m n o p r s t u f ch c cz sz szt a y  e ju ja jo j lj nj ć đ dż g k dz'.split(' ')))
 GREEK = {'ου': 'u', 'μπ': 'b', 'ντ': 'd', 'γκ': 'g', 'γγ': 'ng', 'αι': 'e', 'ει': 'i', 'οι': 'i', **dict(zip('αβγδεζηθικλμνξοπρσςτυφχψω', 'a w g d e z i th i k l m n x o p r s s t i f ch ps o'.split()))}
-def latin(name):
+CYRILLIC_EN = dict(zip('абвгґдеєжзиіїйклмнопрстуфхцчшщъыьэюяёјљњћђџѓќѕ', 'a b v g g d e ye zh z i i yi y k l m n o p r s t u f kh ts ch sh sht a y  e yu ya yo j lj nj ć đ dž gj kj dz'.split(' ')))
+GREEK_EN = {'ου': 'ou', 'μπ': 'b', 'ντ': 'd', 'γκ': 'g', 'γγ': 'ng', **dict(zip('αβγδεζηθικλμνξοπρσςτυφχψω', 'a v g d e z i th i k l m n x o p r s s t y f ch ps o'.split()))}
+def latin(name, CYRILLIC=CYRILLIC, GREEK=GREEK):
     """Zapis łaciński dla nazw, które w danych go nie mają."""
     if not any('\u0370' <= c <= '\u052f' for c in name): return name
     greek = lambda w: ''.join(c for c in unicodedata.normalize('NFD', w) if c != '\u0301')
@@ -113,15 +115,20 @@ def latin(name):
             t += GREEK.get(w[i:i + n], CYRILLIC.get(w[i], w[i])); i += n
         out.append(t[:1].upper() + t[1:] if word[:1].isupper() else t)
     return ' '.join(out)
-def short(name):
+def short(name, *alphabets):
     """Jedna nazwa z kilku: „Jouf de Sela - Passo Sella - Sellajoch” to „Passo Sella”."""
     name = name.split(' / ')[0].split(' (')[0]
-    return latin(next((q for q in name.split(' - ') if q.startswith('Passo ')), name))
+    return latin(next((q for q in name.split(' - ') if q.startswith('Passo ')), name), *alphabets)
 def title(p):
-    """Nazwa po polsku albo w oryginale; inne alfabety w zapisie łacińskim."""
+    """Nazwa po polsku albo w oryginale; inne alfabety w zapisie łacińskim. Inna nazwa angielska jest dopisana po tabulatorze."""
     name = p.get('name') or ''
     if not name.isascii() and any(ord(c) > 0x24f and c.isalpha() for c in name): name = p.get('name:latin') or p.get('name_en') or p.get('name_int') or name
-    return (p.get('name:pl') or name).split(';')[0].strip()
+    pl, en = ((p.get(k) or name).split(';')[0].strip() for k in ('name:pl', 'name:en'))
+    return pl if pl == en else f'{pl}\t{en}'
+def both(name):
+    """Gotowe nazwy: polska i angielska."""
+    pl, _, en = name.partition('\t')
+    return short(pl), short(en or pl, CYRILLIC_EN, GREEK_EN)
 
 def usable(p):
     c = p.get('class')
@@ -313,7 +320,7 @@ def named(args):
         name = best[2] if best else next((q[2] for q in (first(('alpine_hut', 'viewpoint'), 300), first(('peak',), 700), first(('place',), 1800)) if q), '')
         try: h = float(best[3]) if best and best[3] else ele
         except ValueError: h = ele
-        out.append([x, y, round(h if abs(h - ele) < 40 else ele), round(climb), kind, short(name)])
+        out.append([x, y, round(h if abs(h - ele) < 40 else ele), round(climb), kind, *both(name)])
     return out
 
 def write(points):
@@ -323,10 +330,10 @@ def write(points):
     n = size = 0
     for z, least in LEVELS.items():
         groups = {}
-        for x, y, h, climb, kind, name in points:
+        for x, y, h, climb, kind, name, en in points:
             if climb + PASS_BONUS * (kind == 'przelecz') < least: continue
             u, v = x / 2 ** (Z - z), y / 2 ** (Z - z)
-            groups.setdefault((int(u), int(v)), []).append({'geometry': f'POINT({int(u % 1 * 8192)} {int(v % 1 * 8192)})', 'properties': {'h': h, 'climb': climb, 'kind': kind, 'name': name}})
+            groups.setdefault((int(u), int(v)), []).append({'geometry': f'POINT({int(u % 1 * 8192)} {int(v % 1 * 8192)})', 'properties': {'h': h, 'climb': climb, 'kind': kind, 'name': name, **({'en': en} if en != name else {})}})
         for (u, v), feats in groups.items():
             os.makedirs(f'{OUT}/{z}/{u}', exist_ok=True)
             data = mapbox_vector_tile.encode([{'name': 'punkty', 'features': feats}], default_options={'extents': 8192, 'y_coord_down': True})
@@ -353,7 +360,7 @@ def main():
         k = meters(q[1]); saddles[i] = [*q, True]
         for e in (e for a in (-1, 0, 1) for b in (-1, 0, 1) for e in near.get((int(q[0]) + a, int(q[1]) + b), ())):
             # przy podwójnej nazwie w OSM („Furcowa/Ochotnicka”) lepsza jest ta z GeoNames
-            if math.hypot(q[0] - e[0], q[1] - e[1]) * k < 300 and '/' in q[2].replace(' / ', ''): saddles[i][2] = e[2]
+            if math.hypot(q[0] - e[0], q[1] - e[1]) * k < 300 and '/' in q[2].split('\t')[0].replace(' / ', ''): saddles[i][2] = e[2]
     log('przełęcze z OSM:', len(saddles), 'i z GeoNames:', len(extra))
     per = {}
     for q in saddles + extra: per.setdefault(f'{int(q[0]) // CHUNK}_{int(q[1]) // CHUNK}', []).append(q)
