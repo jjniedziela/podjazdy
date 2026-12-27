@@ -27,6 +27,7 @@ SKIP = {'Russia'}               # kraje Europy pominięte, bo nie mieszczą się
 Z, PX = 13, 160                 # kafelki dróg i rozdzielczość siatki: ok. 20 m na komórkę w Polsce
 CHUNK, PAD = 8, 3               # liczymy blokami 8x8 kafelków z zakładką 3 kafelków (ok. 9 km)
 SIZE = CHUNK * PX
+SANE = -20, 3500                 # wysokości dróg poza tym zakresem to błędy danych albo dna kopalni [m]
 MIN_CLIMB = 100                 # najmniejsze przewyższenie podjazdu [m]
 MIN_GRADE = .03                 # podjazd musi mieć średnio co najmniej 3%
 MAX_DIST = 9000                 # jak daleko w dół drogą szukamy początku podjazdu [m]
@@ -34,7 +35,9 @@ PEAK_R = 700                    # punkt musi być najwyższy na drogach w tym pr
 SPACING, PASS_SPACING = 900, 300        # najmniejszy odstęp między punktami i między dwiema przełęczami [m]
 FAR = 30000                     # gdy podjazd sięga granicy MAX_DIST, szukamy jego początku aż tak daleko [m]
 VALLEY = .025                   # do podjazdu należy tylko odcinek stromszy niż tyle, jak w climbs() w index.html
-STEEP = .2                      # przejście między komórkami stromsze niż tyle to zwykle skrót między serpentynami, więc liczy się za dłuższe
+# Przejście między sąsiednimi komórkami stromsze niż 30-50% to zwykle skrót między serpentynami, więc liczy się tyle, ile droga o nachyleniu 8%
+SHORTCUT, HAIRPIN = (.3, .5), .08
+LEAST = 60                      # najmniejsze przewyższenie głównego podjazdu, bo bez płaskiego dojazdu bywa mniejsze niż MIN_CLIMB
 SIDES, SIDE = 3, .35            # najwięcej podjazdów na jeden punkt i najmniejsza część przewyższenia największego z nich
 ROADS = {'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'track'}
 # Najmniejsze przewyższenie pokazywane na danym przybliżeniu; ta sama skala jest w filtrze warstwy w index.html
@@ -222,8 +225,12 @@ def window(X, Y, pad):
             if not os.path.exists(f): continue
             d = np.load(f); m, at = np.unpackbits(d['road']).reshape(SIZE, SIZE).astype(bool), (slice(j * SIZE, (j + 1) * SIZE), slice(i * SIZE, (i + 1) * SIZE))
             dark[at], solid[at] = (np.unpackbits(d[k]).reshape(SIZE, SIZE) for k in ('dark', 'hard')); full[at][m] = d['ele'].astype(np.float32) / 10 - 500
+    full[(full < SANE[0]) | (full > SANE[1])] = -9999
     cut = (n * CHUNK - pad) * PX; at = (slice(cut, len(full) - cut),) * 2
     return full[at].copy(), dark[at], solid[at], X * CHUNK - pad, Y * CHUNK - pad
+def stretch(h, dh):
+    """Długość drogi między komórkami odległymi o h, z poprawką na serpentyny; dobrana na 28 trasach z BRoutera."""
+    s = np.abs(dh) / h; return h * (1 + np.clip((s - SHORTCUT[0]) / (SHORTCUT[1] - SHORTCUT[0]), 0, 1) * (np.maximum(s, SHORTCUT[0]) / HAIRPIN - 1))
 def network(road, solid, idx, cell, ele=None):
     """Graf komórek drogi, sąsiedzi w 8 kierunkach. W drugim grafie droga inna niż twarda jest GAP razy dłuższa."""
     I, J, W = [], [], []
@@ -231,8 +238,9 @@ def network(road, solid, idx, cell, ele=None):
         a = idx[:road.shape[0] - dy, max(0, -dx):road.shape[1] - max(0, dx)]; b = idx[dy:, max(0, dx):road.shape[1] + min(0, dx)]
         m = (a >= 0) & (b >= 0); I.append(a[m]); J.append(b[m]); W.append(np.full(m.sum(), cell * math.hypot(dx, dy) * 1.02))
     I, J, W = map(np.concatenate, (I, J, W)); firm = solid[road]
-    if ele is not None: W = np.maximum(W, np.abs(ele[I] - ele[J]) / STEEP)
-    return (coo_matrix((w, (I, J)), shape=(len(firm),) * 2).tocsr() for w in (W, np.where(firm[I] & firm[J], W, GAP * W)))
+    V = GAP * W
+    if ele is not None: W = stretch(W, ele[I] - ele[J])
+    return (coo_matrix((w, (I, J)), shape=(len(firm),) * 2).tocsr() for w in (W, np.where(firm[I] & firm[J], W, np.maximum(W, V))))
 def tops(args):
     """Najwyższe punkty dróg w bloku kafelków, z przewyższeniem najlepszego podjazdu i informacją, czy da się wjechać twardą drogą."""
     key, saddles = args; X, Y = map(int, key.split('_')); path = f'{WORK}/t/{key}.json'
@@ -295,18 +303,24 @@ def sides(args):
     grid, dark, solid, x0, y0 = window(X, Y, math.ceil(limit / tile) if far else PAD); road = grid > -9000
     idx = np.full(road.shape, -1, np.int32); idx[road] = np.arange(road.sum()); ry, rx = np.nonzero(road); ele = grid[road]; graphs = list(network(road, solid, idx, cell, ele)); place = np.zeros(len(ry), np.int32)
     out = []
-    for p in points:
-        c = idx[int((p[1] - y0) * PX), int((p[0] - x0) * PX)]
-        d, back = dijkstra(graphs[p[6]], directed=False, indices=c, limit=limit, return_predecessors=True)
-        near = np.nonzero(np.isfinite(d))[0]; d = d[near]; place[near] = np.arange(len(near)); top = place[c]
-        up = np.where(back[near] >= 0, place[np.maximum(back[near], 0)], top); gain = ele[c] - ele[near]; score = gain - VALLEY * d
+    def climbs(c, graph):
+        d, back = dijkstra(graph, directed=False, indices=c, limit=limit + 2000, return_predecessors=True)
+        near = np.nonzero(np.isfinite(d))[0]; place[near] = np.arange(len(near)); top = place[c]
+        up = np.where(back[near] >= 0, place[np.maximum(back[near], 0)], top)
+        # prawdziwa długość wzdłuż wybranej drogi, bez kary za nawierzchnię
+        h = np.hypot(ry[near] - ry[near[up]], rx[near] - rx[near[up]]) * cell * 1.02; d = np.zeros(len(near)); m = h > 0; d[m] = stretch(h[m], (ele[near] - ele[near[up]])[m]); ptr = up
+        while True:
+            d = d + d[ptr]; after = ptr[ptr]
+            if (after == ptr).all(): break
+            ptr = after
+        gain = ele[c] - ele[near]; score = gain - VALLEY * d
         # początek ma być na dole podjazdu: od niego do każdego dalszego miejsca droga wznosi się średnio co najmniej o VALLEY
         low, ptr = score.copy(), up.copy()
         while True:
             low = np.maximum(low, low[ptr]); after = ptr[ptr]
             if (after == ptr).all(): break
             ptr = after
-        good, taken, found = (gain >= MIN_CLIMB) & (gain >= MIN_GRADE * d) & (score >= low - 5), np.zeros(len(near), bool), []; taken[top] = True
+        good, taken, found = (gain >= LEAST) & (gain >= MIN_GRADE * d) & (d <= limit) & (score >= low - 5), np.zeros(len(near), bool), []; taken[top] = True
         while len(found) < SIDES:
             # miejsce, w którym droga z danej komórki dołącza do już wybranego podjazdu
             join = np.where(taken, np.arange(len(near)), up)
@@ -315,14 +329,21 @@ def sides(args):
                 if (after == join).all(): break
                 join = after
             ok = good & (d - d[join] >= .5 * d)
-            if found: ok &= (gain >= SIDE * found[0][3]) & (gain - gain[join] >= .35 * gain)
+            if found: ok &= (gain >= max(MIN_CLIMB, SIDE * found[0][3])) & (gain - gain[join] >= .35 * gain)
             if not ok.any(): break
             way = [int(np.where(ok, score, -1e9).argmax())]
             while way[-1] != top: way.append(int(up[way[-1]]))
             taken[way] = True; q = near[way]; run = d[way[0]] - d[way]
             h = (np.interp(np.linspace(0, run[-1], 13)[1:-1], run, ele[q]) - ele[q[0]]) / gain[way[0]]
-            found.append([x0 + (rx[q[0]] + .5) / PX, y0 + (ry[q[0]] + .5) / PX, float(run[-1]), float(gain[way[0]]), ''.join(LEVEL[round(61 * min(1, max(0, v)))] for v in h), bool(d[way[0]] > .88 * limit)])
-        out.append(found)
+            found.append([x0 + (rx[q[0]] + .5) / PX, y0 + (ry[q[0]] + .5) / PX, float(run[-1]), float(gain[way[0]]), ''.join(LEVEL[round(61 * min(1, max(0, v)))] for v in h), False])
+        # gdy przy granicy zasięgu droga dalej opada, prawdziwy dół może być jeszcze niżej
+        edge = (d > .85 * limit) & (d <= limit)
+        for w in found: w[5] = bool(edge.any() and score[edge].max() > .6 * (found[0][3] - VALLEY * found[0][2]))
+        return found
+    for p in points:
+        c = idx[int((p[1] - y0) * PX), int((p[0] - x0) * PX)]
+        firm = climbs(c, graphs[1]) if p[6] else []
+        out.append(firm if firm and firm[0][3] >= HARD * p[3] else climbs(c, graphs[0]))
     json.dump(out, open(path + '.tmp', 'w')); os.replace(path + '.tmp', path)
     return [out]
 
@@ -457,7 +478,7 @@ def main():
             keep.setdefault(f'{u // CHUNK}_{v // CHUNK}', []).append(p); cells.setdefault((u, v), []).append(p)
     log('po odsianiu:', sum(map(len, keep.values())))
     for far in (False, True):
-        jobs = [(k, v, far) for k, v in ((k, [p for p in v if not far or p[7] and p[7][0][5]]) for k, v in keep.items()) if v]
+        jobs = [(k, v, far) for k, v in ((k, [p for p in v if not far or any(w[5] for w in p[7])]) for k, v in keep.items()) if v]
         for (k, v, _), found in zip(jobs, run(sides, jobs, os.cpu_count(), 'dalekie początki' if far else 'początki')):
             for p, ways in zip(v, found): p[7:] = [ways]
         log('bloki z podjazdami' + (' dłuższymi niż zasięg:' if far else ':'), len(jobs))

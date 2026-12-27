@@ -68,6 +68,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke
 
 #msg{flex:none;max-width:calc(100% - 24px);margin:10px 0 0;padding:9px 16px;border-radius:20px;font-size:14px;font-weight:550}
 #msg.err{color:var(--err)}
+#ui #msg{pointer-events:none}#ui #msg button{pointer-events:auto}
 #msg button{margin:-9px -8px -9px 8px;padding:9px 8px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
 #msg:empty,#search:has(#list:not([hidden]))+#msg{display:none}
 #msg.busy{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;padding:0}
@@ -846,6 +847,11 @@ function showBubble(at, title, note, main, ends, ways = []) {
     box.lastChild.lastChild.before(via);
   }
   bubble = new maplibregl.Popup({closeButton: false, closeOnClick: false, anchor: 'bottom', offset: 16, maxWidth: 'none', focusAfterOpen: false}).setLngLat(at).setDOMContent(box).addTo(map);
+  // Na telefonie dymek z podjazdami nie zmieści się nad otwartym panelem, więc panel zwija się, dopóki dymek jest otwarty
+  if (ways.length && trip && !peek && !wide.matches) {
+    setPeek(true);
+    bubble.on('close', () => setPeek(false));
+  }
   // Dymek ma się zmieścić na wolnej części mapy, więc w razie potrzeby przesuwamy mapę
   const q = bubble.getElement().getBoundingClientRect(), edge = free();
   const top = wide.matches ? 12 : Math.max(edge.top - 18, $('msg').getBoundingClientRect().bottom + 10), left = wide.matches ? edge.left - 24 : 10;
