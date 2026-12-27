@@ -126,6 +126,7 @@ dd small{font-size:15px;font-weight:650;letter-spacing:0;margin-left:2px}
 #ride{margin:4px 0 12px}
 #ride>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}
 .time{font:italic 850 32px/1.1 var(--num);letter-spacing:-.03em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.time+small{display:block;margin-top:2px;color:var(--soft);font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
 #ride button,.askme{display:flex;align-items:center;gap:7px;min-height:40px;padding:0 13px;border-radius:13px;background:var(--fill);font-size:14px;font-weight:600;white-space:nowrap}
 #ride button svg{width:16px;height:16px}
 #ride p{display:flex;align-items:center;min-height:22px;margin:0;font-size:14px;font-variant-numeric:tabular-nums}
@@ -269,7 +270,7 @@ h2{margin:14px 0 4px;font-size:17px;font-weight:700}
     <div id="body">
       <button class="back" id="back" hidden><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span data-en="Whole route">Cała trasa</span></button>
       <div id="ride">
-        <div><span class="time"></span><button id="me"><svg class="i" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg><span></span></button></div>
+        <div><div><span class="time"></span><small></small></div><button id="me"><svg class="i" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg><span></span></button></div>
         <input type="range" id="watts" step="5" aria-label="Planowana moc" data-en-label="Planned power">
         <p><span></span><button id="auto" data-en="Set automatically">Dobierz automatycznie</button></p>
       </div>
@@ -399,13 +400,17 @@ function steepest(e, step, len) {
   }
   return best;
 }
-// Czas jazdy [s] ze stałą mocą [W] i łączną masą [kg], na zjazdach najwyżej 43 km/h
-function rideTime({e, step}, watts, mass) {
+// Czas jazdy [s] ze stałą mocą [W] i łączną masą [kg], na zjazdach najwyżej 43 km/h (cap).
+// roll = opór toczenia, air = opór powietrza, wind = wiatr w twarz [m/s]
+function rideTime({e, step}, watts, mass, {roll = .005, air = .21, wind = 0, cap = 12} = {}) {
   let t = 0, v = 5;
   for (let i = 1; i < e.length; i++) {
-    const slope = (e[i] - e[i - 1]) / step, push = mass * 9.81 * (slope + .005);
-    for (let k = 0; k < 8; k++) v = Math.max(.8, v - (v * (push + .21 * v * v) - watts * .97) / Math.max(20, push + .63 * v * v));
-    v = Math.min(v, 12);
+    const slope = (e[i] - e[i - 1]) / step, push = mass * 9.81 * (slope + roll);
+    for (let k = 0; k < 8; k++) {
+      const u = v + wind, drag = air * u * Math.abs(u);
+      v = Math.max(.8, v - (v * (push + drag) - watts * .97) / Math.max(20, push + drag + 2 * air * v * Math.abs(u)));
+    }
+    v = Math.min(v, cap);
     t += step / v;
   }
   return t;
@@ -431,6 +436,23 @@ function effort(v) {
   for (let i = 0; i < 6; i++) part = (part + hold(time(ftp * part) / 60)) / 2;
   const w = Math.max(5, Math.round(ftp * part / 5) * 5);
   return {w, t: time(w)};
+}
+// Zakres, w którym czas powinien się zmieścić w ok. 4 przejazdach na 5: każdą niepewną rzecz zmieniamy osobno
+// o jej typowy błąd, a różnice czasu składamy jak błędy niezależne. To założenia, a nie pomiary przejazdów
+function spread(v, {w, t}) {
+  const {kg, bike} = me ?? SAMPLE, mass = kg + bike, rough = v.rough ?? 0;
+  // FTP z testu a prawdziwa moc na godzinę: błąd ok. 5%; dla krótszych i dłuższych podjazdów przeliczenie jest mniej pewne
+  const power = plan ? .02 : .05 + .015 * Math.log2(Math.max(1, t / 3600)) + .02 * Math.log2(Math.max(1, 1200 / t));
+  const wind = v.pts ? 2 * Math.min(1, dist(v.pts[0], v.pts.at(-1)) / v.total) : 1;      // na serpentynach i pętlach wiatr częściowo się znosi
+  const at = (part, load, o) => rideTime(v, w * part, mass * load, o) - t;
+  const pairs = [[at(1 + power, 1), at(1 - power, 1)], [at(1, .98), at(1, 1.02)], [at(1, 1, {roll: .004}), at(1, 1, {roll: .006 + .01 * rough})],
+    [at(1, 1, {air: .18}), at(1, 1, {air: .24})], [at(1, 1, {wind: -wind}), at(1, 1, {wind})], [at(1, 1, {cap: 14}), at(1, 1, {cap: 10})]];
+  return pairs.reduce((sum, pair) => pair.map((d, i) => sum[i] + d * d), [0, 0]).map((sum, i) => t + (i ? 1 : -1) * Math.max(.04 * t, 1.28 * Math.sqrt(sum)));
+}
+function span(v, got) {
+  const [a, b] = spread(v, got), unit = b < 600 ? 10 : b < 3 * 3600 ? 60 : 300, lo = Math.floor(a / unit) * unit, hi = Math.ceil(b / unit) * unit;
+  const say = s => hi <= 600 ? clock(s) : hi <= 3600 ? s / 60 : Math.floor(s / 3600) + ':' + two(s / 60 % 60);
+  return tx('zwykle ', 'usually ') + say(lo) + '–' + say(hi) + (hi <= 3600 ? ' min' : tx(' godz.', ' h'));
 }
 const two = n => String(n).padStart(2, '0');
 function clock(t) { const s = Math.round(t), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + two(m) : m) + ':' + two(s % 60); }
@@ -1309,7 +1331,7 @@ function poster() {
   text(whole ? `${km} · ${num(up)} m ${tx('w górę', 'climbing')}` : `${km} · ${tx('średnio', 'average')} ${pct(gain / total * 100)} · ${num(up)} m ${tx('w górę', 'up')}`, 72, 244, 42, 500);
   g.fillStyle = '#fff';
   text(me ? whole ? hours(t) : clock(t) : '+' + num(up) + ' m', 72, 490, 200, 850, 'italic');
-  if (me) { g.fillStyle = '#c3dbe6'; text(tx('przy ', 'at ') + `${w} W · ${num(w / me.kg, 1)} W/kg`, 72, 566, 42, 500); }
+  if (me) { g.fillStyle = '#c3dbe6'; text(tx('przy ', 'at ') + `${w} W · ${num(w / me.kg, 1)} W/kg · ${span(climb, {w, t})}`, 72, 566, 42, 500); }
   // profil
   const lo = e.reduce((a, b) => Math.min(a, b)), hi = e.reduce((a, b) => Math.max(a, b)), top = 660, base = 1150, x = d => 72 + d / total * (W - 144), y = h => base - 90 - (h - lo) / Math.max(hi - lo, 20) * (base - top - 90);
   const segs = split(climb, [...SIZES, 2000, 5000].find(z => total / z <= (whole ? 90 : 26)) ?? 5000), thin = Math.max(1, Math.floor(e.length / 900));
@@ -1481,14 +1503,16 @@ function showWays() {
   const {from, total} = climb, sums = [0, 0, 0, 0];
   for (const w of trip.runs) sums[w.k] += Math.max(0, Math.min(w.to, from + total) - Math.max(w.from, from));
   const parts = sums.map((m, k) => ({m, k})).filter(w => w.m >= 10);
+  climb.rough = (sums[1] + sums[2]) / total;
   $('ways').innerHTML = `<div class="bar" aria-hidden="true">${parts.map(w => `<i class="w${w.k}" style="flex:${w.m}"></i>`).join('')}</div>`
     + `<ul aria-label="${tx('Nawierzchnia', 'Surface')}">${parts.map(w => `<li><i class="w${w.k}"></i>${WAYS[w.k]} ${parts.length > 1 ? num(w.m / 1000, w.m < 9950 ? 1 : 0) + ' km' : '100%'}</li>`).join('')}</ul>`
     + (sums[1] + sums[2] >= 10 ? `<p>${tx('Białe kreski na mapie to bruk, szuter albo grunt.', 'White dashes on the map mark cobbles, gravel or dirt.')}</p>` : '');
   showTime();
 }
 function showTime() {
-  const {w, t} = effort(climb), {ftp, kg} = me ?? SAMPLE, r = $('watts');
-  $('ride').querySelector('.time').textContent = overview() ? hours(t) : clock(t);
+  const {w, t} = effort(climb), {ftp, kg} = me ?? SAMPLE, r = $('watts'), time = $('ride').querySelector('.time');
+  time.textContent = overview() ? hours(t) : clock(t);
+  time.nextElementSibling.textContent = span(climb, {w, t});
   $('me').lastElementChild.textContent = me ? tx('Moje dane', 'Your numbers') : tx('Podaj FTP i wagę', 'Enter FTP and weight');
   r.min = Math.round(ftp * .06) * 5; r.max = Math.max(Math.round(ftp * .3) * 5, plan);
   r.value = w;
@@ -1506,7 +1530,7 @@ $('me').onclick = () => askRider();
 function askRider() {
   for (const k in RANGE) { $(k).value = me ? String(me[k]).replace('.', tx(',', '.')) : ''; $(k).removeAttribute('aria-invalid'); }
   $('riderNote').className = '';
-  $('riderNote').textContent = tx('FTP to moc, którą utrzymasz przez ok. godzinę: 95% średniej z 20 minut jazdy na maksa. Dane zostają tylko w tej przeglądarce.', 'FTP is the power you can hold for about an hour: 95% of your best 20-minute average. Your numbers stay in this browser.');
+  $('riderNote').textContent = tx('FTP to moc, którą utrzymasz przez ok. godzinę: 95% średniej z 20 minut jazdy na maksa. Dane zostają tylko w tej przeglądarce. Zakres obok czasu to szacunek: uwzględnia błąd testu FTP, wiatr, opony i pozycję.', 'FTP is the power you can hold for about an hour: 95% of your best 20-minute average. Your numbers stay in this browser. The range next to the time is an estimate: it allows for FTP test error, wind, tyres and position.');
   $('rider').showModal();
   if (!me) $('ftp').focus();
 }
