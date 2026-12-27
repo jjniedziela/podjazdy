@@ -124,7 +124,7 @@ dd small{font-size:15px;font-weight:650;letter-spacing:0;margin-left:2px}
 #ways p{margin:4px 0 0;font-size:13px;color:var(--soft)}
 /* czas jazdy i planowana moc */
 #ride{margin:4px 0 12px}
-#ride>div{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#ride>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}
 .time{font:italic 850 32px/1.1 var(--num);letter-spacing:-.03em;font-variant-numeric:tabular-nums;white-space:nowrap}
 #ride button,.askme{display:flex;align-items:center;gap:7px;min-height:40px;padding:0 13px;border-radius:13px;background:var(--fill);font-size:14px;font-weight:600;white-space:nowrap}
 #ride button svg{width:16px;height:16px}
@@ -568,6 +568,7 @@ function label() {
   if (ready && last > 0) {
     $('brief').children[1].textContent = loop ? tx('Pętla: ', 'Loop: ') + stops[0].name : stops[0].name + ' → ' + stops[last].name;
     $('brief').children[2].textContent = last - 1 + tx(' po drodze', last === 2 ? ' stop' : ' stops');
+    $('brief').setAttribute('aria-label', 'A ' + [1, 2].map(i => $('brief').children[i].textContent).join(' ') + tx(', edytuj punkty trasy', ', edit route points'));
   }
 }
 // auto = nazwa pobliskiej miejscowości nadana przez aplikację, a nie wybrana przez człowieka
@@ -779,7 +780,9 @@ async function showWay(w) {
   const before = trip && makeHash();
   await load(`#${w.from[1].toFixed(5)},${w.from[0].toFixed(5)};${w.to[1].toFixed(5)},${w.to[0].toFixed(5)},${encodeURIComponent(w.name)};${w.hard ? 'fastbike' : 'gravel'}`);
   if (!trip) return;
-  if (before) tell(tx('Poprzednia trasa zniknęła', 'Previous route replaced'), before);
+  // Długość na karcie jest z grubsza policzona z góry, a serwer tras czasem wybiera inną drogę
+  if (Math.abs(trip.total / w.total - 1) > .25) tell(tx('Serwer wybrał inną drogę niż na karcie', 'The server chose a different road than on the card'), before);
+  else if (before) tell(tx('Poprzednia trasa zniknęła', 'Previous route replaced'), before);
   const here = makeHash();
   map.once('idle', () => {                 // nazwy miejscowości są znane dopiero po wczytaniu mapy
     if (makeHash() !== here) return;
@@ -869,7 +872,8 @@ function nearWays() {
     const {kind, end, hard} = f.properties, at = spotAt(f), key = at.map(v => v.toFixed(4)).join();
     if (seen.has(key) || !box.contains(at) || picked.has('hard') && !hard || kinds.length && !kinds.includes(kind) && !(end && kinds.includes('koniec'))) continue;
     seen.add(key);
-    out.push(...waysOf(f));
+    const ways = waysOf(f).sort((a, b) => b.dh - a.dh);
+    out.push(...(map.getZoom() < 8 ? ways.slice(0, 1) : ways));        // z daleka tylko największy podjazd na dany punkt
   }
   // Na jednym podjeździe bywa kilka punktów, więc z wariantów o tym samym początku zostaje największy
   const list = [];
@@ -921,7 +925,7 @@ let note = null, noteTimer = 0, lastGood = '';        // lastGood = adres ostatn
 function tell(text, undo) {
   note = {text, at: makeHash(), action: undo && [tx('Cofnij', 'Undo'), () => { note = null; load(undo); }]};
   clearTimeout(noteTimer);
-  noteTimer = setTimeout(() => { note = null; if (!$('msg').matches('.busy,.err')) remind(); }, undo ? 8000 : 3000);
+  noteTimer = setTimeout(() => { note = null; if (!$('msg').matches('.busy,.err')) remind(); }, undo ? 8000 : Math.max(3000, text.length * 120));
   remind();
 }
 function remind() {
@@ -1145,6 +1149,12 @@ async function getJson(url, params, signal, ms) {
 const areaOf = (name, parts) => parts.filter((v, i) => v && v !== name && parts.indexOf(v) === i).join(', ');
 // Miejscowości, przełęcze i szczyty. Nie zna położenia mapy, więc sami układamy wyniki od najbliższych drugiemu punktowi
 async function openMeteo(q, other, signal) {
+  const res = await openMeteoOnce(q, other, signal);
+  // „Alpe d'Huez” jest w bazie jako „L'Alpe d'Huez”, a szukanie działa tylko od początku nazwy
+  if (res.length || /\d|^(l['’]|la |le |les )/i.test(q)) return res;
+  return (await Promise.all((/^[aeiouyhéèêâî]/i.test(q) ? ["L'"] : ['La ', 'Le ', 'Les ']).map(a => openMeteoOnce(a + q, other, signal)))).flat().slice(0, 6);
+}
+async function openMeteoOnce(q, other, signal) {
   const d = await getJson('https://geocoding-api.open-meteo.com/v1/search', {name: q, count: 30, language: LANG, format: 'json'}, signal, 6000);
   const all = (d.results ?? []).filter(p => !/^(AIR|RSTN|HTL)/.test(p.feature_code) && p.longitude > -32 && p.longitude < 45 && p.latitude > 27 && p.latitude < 72).map(p => ({name: p.name, area: areaOf(p.name, [p.admin3, p.admin1?.replace(/^województwo /i, ''), p.country]), top: /^(PASS|MT|PK|HLL)/.test(p.feature_code), lngLat: [p.longitude, p.latitude]}));
   if (other) all.sort((a, b) => dist(a.lngLat, other.toArray()) - dist(b.lngLat, other.toArray()));

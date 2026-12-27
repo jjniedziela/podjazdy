@@ -225,7 +225,8 @@ def window(X, Y, pad):
             if not os.path.exists(f): continue
             d = np.load(f); m, at = np.unpackbits(d['road']).reshape(SIZE, SIZE).astype(bool), (slice(j * SIZE, (j + 1) * SIZE), slice(i * SIZE, (i + 1) * SIZE))
             dark[at], solid[at] = (np.unpackbits(d[k]).reshape(SIZE, SIZE) for k in ('dark', 'hard')); full[at][m] = d['ele'].astype(np.float32) / 10 - 500
-    full[(full < SANE[0]) | (full > SANE[1])] = -9999
+    wrong = (full > -9000) & ((full < SANE[0]) | (full > SANE[1]))
+    if wrong.any(): full[ndimage.maximum_filter(wrong, 2 * round(1000 / meters((Y + .5) * CHUNK) * PX) + 1)] = -9999      # wokół błędu wysokości też są zafałszowane
     cut = (n * CHUNK - pad) * PX; at = (slice(cut, len(full) - cut),) * 2
     return full[at].copy(), dark[at], solid[at], X * CHUNK - pad, Y * CHUNK - pad
 def stretch(h, dh):
